@@ -1,0 +1,47 @@
+{
+  "name": "@epik-js/embed",
+  "version": "0.1.0",
+  "description": "Framework-agnostic <epik-kotlin> Web Component and auto-upgrader for running Kotlin in the browser with zero server round-trips.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aryapreetam/epik.git",
+    "directory": "packages/embed"
+  },
+  "homepage": "https://aryapreetam.github.io/epik",
+  "keywords": [
+    "kotlin",
+    "kotlin-playground",
+    "web-component",
+    "embed",
+    "mkdocs",
+    "docusaurus",
+    "vitepress",
+    "epik"
+  ],
+  "main": "./dist/epik-embed.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/epik-embed.js"
+    },
+    "./browser": "./dist/epik-embed.iife.js",
+    "./worker": "./dist/epik-worker.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build -c vite.worker.config.ts && vite build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@epik-js/codemirror": "workspace:*",
+    "@epik-js/engine": "workspace:*"
+  }
+}

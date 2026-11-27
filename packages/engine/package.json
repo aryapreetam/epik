@@ -1,0 +1,57 @@
+{
+  "name": "@epik-js/engine",
+  "version": "0.1.0",
+  "description": "In-browser Kotlin compiler, semantic checker, and Web Worker execution engine with zero server round-trips.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "./dist/epik-compiler.worker.js",
+    "./src/epik-compiler.worker.ts"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aryapreetam/epik.git",
+    "directory": "packages/engine"
+  },
+  "homepage": "https://aryapreetam.github.io/epik",
+  "keywords": [
+    "kotlin",
+    "compiler",
+    "playground",
+    "browser",
+    "web-worker",
+    "kotlin-stdlib"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./analyzer": {
+      "types": "./dist/analyzer.d.ts",
+      "import": "./dist/analyzer.js"
+    },
+    "./runner": {
+      "types": "./dist/runner.d.ts",
+      "import": "./dist/runner.js"
+    },
+    "./worker": {
+      "types": "./dist/epik-compiler.worker.d.ts",
+      "import": "./dist/epik-compiler.worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "kotlin": "^1.9.25",
+    "kotlinx-coroutines-core": "^1.7.3"
+  }
+}
