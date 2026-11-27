@@ -1,0 +1,30 @@
+{
+  "name": "epik-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:playground": "pnpm --filter @epik-js/playground dev",
+    "build:packages": "pnpm --filter @epik-js/engine build && pnpm --filter @epik-js/codemirror build && pnpm --filter @epik-js/embed build",
+    "build:playground": "pnpm --filter @epik-js/playground build",
+    "build": "pnpm build:packages && pnpm build:playground",
+    "build:site": "pnpm build && node scripts/assemble-site.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint packages apps scripts",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^24.13.3",
+    "oxlint": "^1.81.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.0",
+    "vitest": "^5.0.5"
+  }
+}

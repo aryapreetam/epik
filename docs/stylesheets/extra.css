@@ -1,0 +1,27 @@
+/* Font overrides for code elements */
+code,
+kbd,
+pre,
+.md-typeset pre code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+/* Expand content grid for modern widescreen displays */
+.md-grid {
+  max-width: 78rem;
+}
+
+/* Fail-open FOUC guard while <epik-kotlin> custom element upgrades */
+epik-kotlin:not(:defined) {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  animation: epik-defined-fallback 0.2s 2s forwards;
+}
+
+@keyframes epik-defined-fallback {
+  to {
+    visibility: visible;
+    opacity: 1;
+  }
+}
