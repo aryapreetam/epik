@@ -11,14 +11,14 @@ Edit the snippet below and press **Run**. Semantic diagnostics and stdlib autoco
 <pre><code class="language-kotlin">data class Item(val name: String, val price: Int)
 
 fun main() {
-    val cart = listOf(
-        Item("Keyboard", 120),
-        Item("Mouse", 60),
-        Item("Monitor", 340)
-    )
-    val expensive = cart.filter { it.price >= 100 }.map { it.name }
-    println("Premium items : $expensive")
-    println("Cart total    : $${cart.sumOf { it.price }}")
+  val cart = listOf(
+    Item("Keyboard", 120),
+    Item("Mouse", 60),
+    Item("Monitor", 340)
+  )
+  val expensive = cart.filter { it.price >= 100 }.map { it.name }
+  println("Premium items : $expensive")
+  println("Cart total    : $${cart.sumOf { it.price }}")
 }</code></pre>
 </epik-kotlin>
 </div>
@@ -41,9 +41,9 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 
     ```html
     <div>
-    <epik-kotlin label="Main.kt" theme="auto" playground-url="https://aryapreetam.github.io/epik/playground/">
+    <epik-kotlin label="Main.kt" theme="auto" indent="2" playground-url="https://aryapreetam.github.io/epik/playground/">
     <pre><code class="language-kotlin">fun main() {
-        println("Hello from Epik!")
+      println("Hello from Epik!")
     }</code></pre>
     </epik-kotlin>
     </div>
@@ -55,9 +55,9 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 === "Attribute Upgrade (`data-epik`)"
 
     ```html
-    <pre><code class="language-kotlin" data-epik data-label="QuickStart.kt">
+    <pre><code class="language-kotlin" data-epik data-label="QuickStart.kt" data-indent="2">
     fun main() {
-        println((1..5).sum())
+      println((1..5).sum())
     }
     </code></pre>
     ```
@@ -90,7 +90,7 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
        <div>
        <epik-kotlin label="Main.kt">
        <pre><code class="language-kotlin">fun main() {
-           println("Hello MkDocs!")
+         println("Hello MkDocs!")
        }</code></pre>
        </epik-kotlin>
        </div>
@@ -115,6 +115,7 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 | :--- | :--- | :--- | :--- |
 | `label` | `string` | `Main.kt` | Header filename/label shown in the toolbar. |
 | `theme` | `auto` \| `dark` \| `light` | `auto` | Tracks MkDocs Material / `data-theme` / `prefers-color-scheme`, or forces a specific IntelliJ theme. |
+| `indent` | `2` \| `4` | `2` | Spaces per indent level for Tab/Enter and buffer re-indentation when updated dynamically. |
 | `fallback` | `never` \| `jetbrains` | `never` | Opt-in remote fallback to JetBrains' Kotlin API if local compilation/execution fails (for example, unsupported JVM reflection). |
 | `runner` | `epik` \| `api` | `epik` | Execution backend (`epik` local Web Worker or `api` JetBrains remote compiler). |
 | `autorun` | boolean attribute | `false` | Runs the snippet once when connected. |

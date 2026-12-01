@@ -7,9 +7,10 @@ import {
   completionKeymap,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { StreamLanguage, bracketMatching, indentOnInput, indentUnit } from '@codemirror/language';
+import { StreamLanguage, bracketMatching, indentOnInput } from '@codemirror/language';
 import { kotlin } from '@codemirror/legacy-modes/mode/clike';
 import { kotlinCompletionSource } from './autocomplete/kotlin-completion-source.ts';
+import { kotlinIndent, normalizeIndentSize, reindentCode, type IndentSize } from './indent.ts';
 import { kotlinLinter, toEditorDiagnostic } from './linter.ts';
 import {
   getIntelliJTheme,
@@ -26,9 +27,13 @@ export {
   intellijLightHighlightStyle,
   intellijLightTheme,
   kotlinCompletionSource,
+  kotlinIndent,
   kotlinLinter,
+  normalizeIndentSize,
+  reindentCode,
   toEditorDiagnostic,
 };
+export type { IndentSize };
 export { inspectTokenContext, inferTypeFromExpression, mapKotlinTypeToKnownType } from './autocomplete/token-inspector.ts';
 export type { CompletionInspection, KnownType, VisibleSymbol } from './autocomplete/token-inspector.ts';
 export { STDLIB_SCHEMA } from './autocomplete/stdlib-schema.ts';
@@ -40,7 +45,6 @@ export function kotlinLanguage(): Extension {
     bracketMatching(),
     closeBrackets(),
     indentOnInput(),
-    indentUnit.of('  '),
     keymap.of(closeBracketsKeymap),
   ];
 }
@@ -77,6 +81,7 @@ export const kotlinLintStyle: Extension = EditorView.theme({
 
 export interface KotlinExtensionOptions {
   autocomplete?: boolean;
+  indentSize?: IndentSize;
   lint?: boolean;
   lintDelay?: number;
   theme?: 'dark' | 'light' | 'none';
@@ -85,12 +90,13 @@ export interface KotlinExtensionOptions {
 export function kotlinExtensions(options: KotlinExtensionOptions = {}): Extension[] {
   const {
     autocomplete = true,
+    indentSize = 2,
     lint = true,
     lintDelay = 200,
     theme = 'dark',
   } = options;
 
-  const extensions: Extension[] = [kotlinLanguage(), kotlinLintStyle];
+  const extensions: Extension[] = [kotlinLanguage(), kotlinIndent(indentSize), kotlinLintStyle];
   if (autocomplete) extensions.push(kotlinAutocomplete(true));
   if (lint) extensions.push(kotlinLinter({ delay: lintDelay }));
   if (theme === 'dark') extensions.push(getIntelliJTheme(true));

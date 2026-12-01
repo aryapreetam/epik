@@ -4,7 +4,8 @@
 
 ## Included Extensions
 
-- `kotlinLanguage()` — Kotlin syntax highlighting, 2-space indentation, bracket matching, and auto-closing brackets.
+- `kotlinLanguage()` — Kotlin syntax highlighting, bracket matching, and auto-closing brackets.
+- `kotlinIndent(2 | 4)` & `reindentCode()` — Configurable 2-space (default) or 4-space indentation and leading-whitespace re-indentation helper.
 - `kotlinAutocomplete()` — Uses `@epik-js/engine/analyzer` (`analyzeKotlin` and `tokenize`) to infer receiver types (such as `numbers.` → `List`, `map.` → `Map`, `pq.` → `PriorityQueue`) and display stdlib KDoc popups with cursor tabstops.
 - `kotlinLinter()` — Debounced inline error and warning underlines from `analyzeKotlin`.
 - `getIntelliJTheme()` — Dark (Darcula) and light IntelliJ editor themes and completion tooltip styles.
@@ -23,6 +24,7 @@ const view = new EditorView({
       lineNumbers(),
       ...kotlinExtensions({
         autocomplete: true,
+        indentSize: 2, // 2 | 4
         lint: true,
         lintDelay: 200,
         theme: 'dark', // 'dark' | 'light' | 'none'

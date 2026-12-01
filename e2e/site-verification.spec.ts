@@ -112,4 +112,55 @@ test.describe('Epik GitHub Pages Site & Playground Verification', () => {
     await expect(page.locator('.pg-stdout')).toContainText('shared-ok', { timeout: 15_000 });
     expect(pageErrors).toEqual([]);
   });
+
+  test('Mobile viewport (375x812) keeps Play button visible and supports live 2/4-space re-indentation', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/epik/playground/');
+
+    const editor = page.locator('.cm-editor');
+    await expect(editor).toBeVisible({ timeout: 10_000 });
+
+    // Default snippet uses 2-space indentation
+    await expect(editor).toContainText('\n  val numbers = listOf');
+
+    // Run button is compact Play icon only and strictly within 375px viewport
+    const runBtn = page.locator('button[aria-label="Run Code"]');
+    await expect(runBtn).toBeVisible();
+    await expect(runBtn.locator('.pg-run-text')).toBeHidden();
+    const runBox = await runBtn.boundingBox();
+    expect(runBox).not.toBeNull();
+    expect(runBox!.x).toBeGreaterThanOrEqual(0);
+    expect(runBox!.x + runBox!.width).toBeLessThanOrEqual(375);
+
+    // Selectors fit cleanly inside mobile viewport
+    const engineBox = await page.locator('select[title="Execution Engine"]').boundingBox();
+    expect(engineBox).not.toBeNull();
+    expect(engineBox!.x + engineBox!.width).toBeLessThanOrEqual(375);
+
+    // Clicking compact mobile Play icon runs Kotlin locally
+    await runBtn.click();
+    await expect(page.locator('text=Process finished with exit code 0')).toBeVisible({ timeout: 15_000 });
+
+    // Open Settings popover and toggle 2 -> 4 -> 2 spaces (verifies live buffer re-indent)
+    await page.locator('button[aria-label="Editor settings"]').click();
+    const fourSpacesBtn = page.locator('button:has-text("4 spaces")');
+    await expect(fourSpacesBtn).toBeVisible();
+    await fourSpacesBtn.click();
+    await expect(editor).toContainText('\n    val numbers = listOf');
+
+    await page.locator('button:has-text("2 spaces")').click();
+    await expect(editor).toContainText('\n  val numbers = listOf');
+
+    // Also verify <epik-kotlin> embed Run button fits inside 375px viewport on Docs homepage
+    await page.goto('/epik/');
+    const embedRunBtn = page.locator('epik-kotlin').first().locator('button[data-action="run"]');
+    await expect(embedRunBtn).toBeVisible({ timeout: 10_000 });
+    const embedRunBox = await embedRunBtn.boundingBox();
+    expect(embedRunBox).not.toBeNull();
+    expect(embedRunBox!.x + embedRunBox!.width).toBeLessThanOrEqual(375);
+    expect(pageErrors).toEqual([]);
+  });
 });

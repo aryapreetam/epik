@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Text } from '@codemirror/state';
 import { analyzeKotlin } from '@epik-js/engine/analyzer';
-import { inspectTokenContext, toEditorDiagnostic } from './index.ts';
+import { inspectTokenContext, normalizeIndentSize, reindentCode, toEditorDiagnostic } from './index.ts';
 
 describe('@epik-js/codemirror', () => {
   it('maps semantic compiler diagnostics to exact CodeMirror offsets', () => {
@@ -23,5 +23,20 @@ describe('@epik-js/codemirror', () => {
     const inspection = inspectTokenContext(code, cursor);
     expect(inspection?.contextType).toBe('member');
     expect(inspection?.receiverType).toBe('List');
+  });
+
+  it('re-indents code losslessly between 2-space and 4-space indentation', () => {
+    const twoSpace = 'fun main() {\n  val x = listOf(\n    1,\n    2\n  )\n  println(x)\n}';
+    const fourSpace = 'fun main() {\n    val x = listOf(\n        1,\n        2\n    )\n    println(x)\n}';
+    expect(reindentCode(twoSpace, 2, 4)).toBe(fourSpace);
+    expect(reindentCode(fourSpace, 4, 2)).toBe(twoSpace);
+    expect(reindentCode(twoSpace, 2, 2)).toBe(twoSpace);
+  });
+
+  it('normalizes indent size to 2 by default and accepts 4', () => {
+    expect(normalizeIndentSize(undefined)).toBe(2);
+    expect(normalizeIndentSize('2')).toBe(2);
+    expect(normalizeIndentSize('4')).toBe(4);
+    expect(normalizeIndentSize('8')).toBe(2);
   });
 });

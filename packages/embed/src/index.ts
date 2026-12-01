@@ -36,6 +36,7 @@ export function mountEpikEmbeds(root: ParentNode = document): EpikKotlinElement[
     const forwardAttrs: [string, string][] = [
       ['data-theme', 'theme'],
       ['data-label', 'label'],
+      ['data-indent', 'indent'],
       ['data-fallback', 'fallback'],
       ['data-runner', 'runner'],
       ['data-playground-url', 'playground-url'],

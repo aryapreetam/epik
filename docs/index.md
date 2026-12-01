@@ -29,11 +29,11 @@ Edit the snippet below and press **Run** (`⌘+Enter` / `Ctrl+Enter`). Compilati
 <div class="epik-embed">
 <epik-kotlin label="HelloEpik.kt" playground-url="./playground/">
 <pre><code class="language-kotlin">fun main() {
-    val numbers = listOf(3, 1, 4, 1, 5, 9, 2, 6)
-    val evens = numbers.filter { it % 2 == 0 }.sorted()
-    println("Numbers : $numbers")
-    println("Evens   : $evens")
-    println("Sum     : ${numbers.sum()}")
+  val numbers = listOf(3, 1, 4, 1, 5, 9, 2, 6)
+  val evens = numbers.filter { it % 2 == 0 }.sorted()
+  println("Numbers : $numbers")
+  println("Evens   : $evens")
+  println("Sum     : ${numbers.sum()}")
 }</code></pre>
 </epik-kotlin>
 </div>
@@ -78,7 +78,7 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
     <div>
     <epik-kotlin label="Collections.kt">
     <pre><code class="language-kotlin">fun main() {
-        println(listOf(1, 2, 3).map { it * 10 })
+      println(listOf(1, 2, 3).map { it * 10 })
     }</code></pre>
     </epik-kotlin>
     </div>
