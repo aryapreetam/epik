@@ -38,7 +38,7 @@ Epik compiles Kotlin to JavaScript directly in the browser using a TypeScript co
 - Provides live semantic diagnostics and AST-backed CodeMirror 6 autocomplete without loading the Kotlin runtime on the main UI thread.
 - Ships an `<epik-kotlin>` Web Component for MkDocs Material, Docusaurus, VitePress, Hugo, and plain HTML, with opt-in remote fallback to JetBrains' compiler API (`fallback="jetbrains"`).
 
-Epik is not a replacement for `kotlinc` / K2; JVM reflection, `java.io`/`java.net`, and external JARs require the opt-in remote runner. See [Language Support](https://aryapreetam.github.io/epik/reference/language-support/).
+Epik targets Kotlin/JVM-compatible behavior for stdlib, collections, algorithms, and core coroutines while executing on a JavaScript engine (`kotlin@1.9.25`). It is not a replacement for `kotlinc` / K2; JVM reflection, `java.io`/`java.net`, external JARs, and deep-stack competitive-programming inputs require `kotlinc` or the opt-in remote runner. See [Language Support](https://aryapreetam.github.io/epik/reference/language-support/) for exact JS runtime boundaries.
 
 ---
 
@@ -63,8 +63,8 @@ Epik is not a replacement for `kotlinc` / K2; JVM reflection, `java.io`/`java.ne
 <div>
 <epik-kotlin label="Hello.kt" playground-url="https://aryapreetam.github.io/epik/playground/">
 <pre><code class="language-kotlin">fun main() {
-    val nums = listOf(1, 2, 3, 4, 5)
-    println(nums.filter { it % 2 != 0 }.map { it * 10 })
+  val nums = listOf(1, 2, 3, 4, 5)
+  println(nums.filter { it % 2 != 0 }.map { it * 10 })
 }</code></pre>
 </epik-kotlin>
 </div>

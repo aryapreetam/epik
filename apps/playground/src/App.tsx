@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -13,12 +13,14 @@ import {
   Moon,
   Play,
   RotateCcw,
+  Settings,
   Share2,
   Square,
   Sun,
   Terminal,
   Trash2,
 } from 'lucide-react';
+import { normalizeIndentSize, reindentCode, type IndentSize } from '@epik-js/codemirror';
 import { ApiRunner, EpikRunner, RunnerAdapter } from '@epik-js/engine/runner';
 import type { ExecutionResult, FallbackPolicy, RunnerMode } from '@epik-js/engine/runner';
 import EpikWorker from './epik.worker.ts?worker';
@@ -28,12 +30,23 @@ import { decodeCodeFromHash, encodeCodeToHash } from './share.ts';
 
 type PlaygroundEngineOption = 'epik' | 'epik-fallback' | 'api';
 
-function resolveInitialCode(): string {
+const INDENT_STORAGE_KEY = 'epik.playground.indentSize';
+
+function readStoredIndentSize(): IndentSize {
+  if (typeof window === 'undefined') return 2;
+  try {
+    return normalizeIndentSize(window.localStorage.getItem(INDENT_STORAGE_KEY));
+  } catch {
+    return 2;
+  }
+}
+
+function resolveInitialCode(initialIndent: IndentSize): string {
   if (typeof window !== 'undefined') {
     const shared = decodeCodeFromHash(window.location.hash);
     if (shared !== null) return shared;
   }
-  return DEFAULT_KOTLIN_CODE;
+  return initialIndent === 4 ? reindentCode(DEFAULT_KOTLIN_CODE, 2, 4) : DEFAULT_KOTLIN_CODE;
 }
 
 export const App: React.FC = () => {
@@ -45,7 +58,9 @@ export const App: React.FC = () => {
     return new RunnerAdapter({ localRunner, remoteRunner });
   }, []);
 
-  const [code, setCode] = useState<string>(resolveInitialCode);
+  const settingsPopoverId = useId();
+  const [indentSize, setIndentSize] = useState<IndentSize>(readStoredIndentSize);
+  const [code, setCode] = useState<string>(() => resolveInitialCode(readStoredIndentSize()));
   const [selectedSnippetId, setSelectedSnippetId] = useState<string>('collections');
   const [engineOption, setEngineOption] = useState<PlaygroundEngineOption>('epik');
   const [status, setStatus] = useState<'idle' | 'running' | 'success' | 'error'>('idle');
@@ -85,6 +100,19 @@ export const App: React.FC = () => {
       if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
     };
   }, [adapter]);
+
+  const handleIndentChange = useCallback((nextIndent: IndentSize) => {
+    setIndentSize((prevIndent) => {
+      if (prevIndent === nextIndent) return prevIndent;
+      setCode((prevCode) => reindentCode(prevCode, prevIndent, nextIndent));
+      try {
+        window.localStorage.setItem(INDENT_STORAGE_KEY, String(nextIndent));
+      } catch {
+        // Ignore storage restrictions in private browsing
+      }
+      return nextIndent;
+    });
+  }, []);
 
   const runCode = useCallback(async () => {
     if (status === 'running') return;
@@ -140,27 +168,24 @@ export const App: React.FC = () => {
     const fullUrl = `${window.location.origin}${window.location.pathname}${hash}`;
     try {
       await navigator.clipboard.writeText(fullUrl);
-      setCopiedShare(true);
-      if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
-      shareTimerRef.current = setTimeout(() => setCopiedShare(false), 1800);
     } catch {
       // URL hash is still updated even if clipboard permission is unavailable
-      setCopiedShare(true);
-      if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
-      shareTimerRef.current = setTimeout(() => setCopiedShare(false), 1800);
     }
+    setCopiedShare(true);
+    if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
+    shareTimerRef.current = setTimeout(() => setCopiedShare(false), 1800);
   }, []);
 
   const handleReset = useCallback(() => {
     const snippet = SNIPPETS.find((s) => s.id === selectedSnippetId) ?? SNIPPETS[0];
-    setCode(snippet.code);
+    setCode(indentSize === 4 ? reindentCode(snippet.code, 2, 4) : snippet.code);
     setOutput('');
     setLastResult(null);
     setStatus('idle');
     if (window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname);
     }
-  }, [selectedSnippetId]);
+  }, [indentSize, selectedSnippetId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -187,7 +212,7 @@ export const App: React.FC = () => {
   return (
     <div className="pg-root">
       <header className="pg-header">
-        <div className="pg-header-left">
+        <div className="pg-header-brand-row">
           <a href="../" className="pg-brand" title="Back to Epik Documentation">
             <img src="./favicon.svg" alt="" className="pg-logo" width={24} height={24} />
             <span className="pg-brand-name">Epik</span>
@@ -198,7 +223,9 @@ export const App: React.FC = () => {
             <Code2 size={13} className="pg-accent-icon" />
             <span>Main.kt</span>
           </div>
+        </div>
 
+        <div className="pg-header-selectors">
           <div className="pg-control-group">
             <label htmlFor="snippet-select" className="pg-label-muted">
               Example
@@ -212,7 +239,7 @@ export const App: React.FC = () => {
                 const next = SNIPPETS.find((s) => s.id === e.target.value);
                 if (next) {
                   setSelectedSnippetId(next.id);
-                  setCode(next.code);
+                  setCode(indentSize === 4 ? reindentCode(next.code, 2, 4) : next.code);
                   setOutput('');
                   setLastResult(null);
                   setStatus('idle');
@@ -226,9 +253,7 @@ export const App: React.FC = () => {
               ))}
             </select>
           </div>
-        </div>
 
-        <div className="pg-header-right">
           <div className="pg-engine-box">
             <Cpu size={13} className="pg-muted-icon" />
             <select
@@ -243,21 +268,15 @@ export const App: React.FC = () => {
               <option value="api">JetBrains API (Remote)</option>
             </select>
           </div>
+        </div>
 
-          <label className="pg-checkbox-pill" title="Toggle Kotlin Autocomplete (Ctrl+Space)">
-            <input
-              type="checkbox"
-              checked={isAutocompleteEnabled}
-              onChange={() => setAutocompleteEnabled((v) => !v)}
-            />
-            <span>Autocomplete</span>
-          </label>
-
+        <div className="pg-header-actions">
           <button
             type="button"
             className="pg-btn pg-btn-ghost"
             onClick={() => void handleShare()}
             title="Copy shareable #code= permalink"
+            aria-label="Share permalink"
           >
             {copiedShare ? <Check size={14} className="pg-success-icon" /> : <Share2 size={14} />}
             <span className="pg-hide-sm">{copiedShare ? 'Copied' : 'Share'}</span>
@@ -275,13 +294,69 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className="pg-btn pg-btn-icon"
+            className="pg-btn pg-btn-icon pg-hide-sm"
             onClick={handleReset}
             title="Reset code to selected example"
             aria-label="Reset code"
           >
             <RotateCcw size={14} />
           </button>
+
+          <button
+            type="button"
+            className="pg-btn pg-btn-icon pg-settings-trigger"
+            popoverTarget={settingsPopoverId}
+            title="Editor settings"
+            aria-label="Editor settings"
+          >
+            <Settings size={14} />
+          </button>
+
+          <div id={settingsPopoverId} popover="auto" className="pg-settings-popover">
+            <div className="pg-popover-section">
+              <div className="pg-popover-label">Indentation</div>
+              <div className="pg-segmented" role="group" aria-label="Indentation size">
+                <button
+                  type="button"
+                  className={`pg-seg-btn ${indentSize === 2 ? 'is-selected' : ''}`}
+                  aria-pressed={indentSize === 2}
+                  onClick={() => handleIndentChange(2)}
+                >
+                  2 spaces
+                </button>
+                <button
+                  type="button"
+                  className={`pg-seg-btn ${indentSize === 4 ? 'is-selected' : ''}`}
+                  aria-pressed={indentSize === 4}
+                  onClick={() => handleIndentChange(4)}
+                >
+                  4 spaces
+                </button>
+              </div>
+            </div>
+
+            <label className="pg-popover-check">
+              <input
+                type="checkbox"
+                checked={isAutocompleteEnabled}
+                onChange={() => setAutocompleteEnabled((v) => !v)}
+              />
+              <span>Autocomplete (Ctrl+Space)</span>
+            </label>
+
+            <div className="pg-popover-divider pg-only-compact" />
+
+            <div className="pg-popover-compact-actions pg-only-compact">
+              <button type="button" className="pg-btn pg-btn-ghost pg-popover-action" onClick={handleReset}>
+                <RotateCcw size={13} />
+                <span>Reset code</span>
+              </button>
+              <a href="../" className="pg-btn pg-btn-ghost pg-popover-action">
+                <BookOpen size={13} />
+                <span>Documentation</span>
+              </a>
+            </div>
+          </div>
 
           <a href="../" className="pg-btn pg-btn-ghost pg-hide-md" title="Read Epik Documentation">
             <BookOpen size={14} />
@@ -294,9 +369,10 @@ export const App: React.FC = () => {
               onClick={stopExecution}
               className="pg-btn pg-btn-stop"
               title="Stop execution"
+              aria-label="Stop execution"
             >
               <Square size={12} fill="currentColor" />
-              <span>Stop</span>
+              <span className="pg-run-text">Stop</span>
             </button>
           ) : (
             <button
@@ -304,9 +380,10 @@ export const App: React.FC = () => {
               onClick={() => void runCode()}
               className="pg-btn pg-btn-run"
               title="Run Code (⌘+Enter)"
+              aria-label="Run Code"
             >
-              <Play size={13} fill="currentColor" />
-              <span>Run</span>
+              <Play size={14} fill="currentColor" />
+              <span className="pg-run-text">Run</span>
               <kbd className="pg-kbd">⌘↵</kbd>
             </button>
           )}
@@ -320,6 +397,7 @@ export const App: React.FC = () => {
           onRun={() => void runCode()}
           isDark={isDark}
           autocompleteEnabled={isAutocompleteEnabled}
+          indentSize={indentSize}
         />
       </main>
 
@@ -491,8 +569,10 @@ export const App: React.FC = () => {
             />
             <span className="pg-footer-strong">{engineStatusLabel}</span>
           </span>
-          <span className="pg-sep">·</span>
-          <span>@epik-js/engine · kotlin-stdlib-js 1.9.25</span>
+          <span className="pg-sep pg-hide-sm">·</span>
+          <span className="pg-hide-sm">{indentSize} spaces</span>
+          <span className="pg-sep pg-hide-md">·</span>
+          <span className="pg-hide-md">@epik-js/engine · kotlin-stdlib-js 1.9.25</span>
         </div>
 
         <div className="pg-footer-right">

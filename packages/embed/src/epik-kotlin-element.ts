@@ -11,9 +11,13 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import {
   getIntelliJTheme,
   kotlinAutocomplete,
+  kotlinIndent,
   kotlinLanguage,
   kotlinLintStyle,
   kotlinLinter,
+  normalizeIndentSize,
+  reindentCode,
+  type IndentSize,
 } from '@epik-js/codemirror';
 import type { ExecutionResult, FallbackPolicy, RunnerMode } from '@epik-js/engine/runner';
 import { applyEmbedStyles } from './styles.ts';
@@ -67,6 +71,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
     'code',
     'label',
     'theme',
+    'indent',
     'readonly',
     'autorun',
     'fallback',
@@ -97,6 +102,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
   #themeCompartment = new Compartment();
   #readOnlyCompartment = new Compartment();
   #autocompleteCompartment = new Compartment();
+  #indentCompartment = new Compartment();
+  #activeIndentSize: IndentSize = 2;
 
   #initialCode = '';
   #currentCode = '';
@@ -182,6 +189,16 @@ export class EpikKotlinElement extends BaseHTMLElement {
   set theme(value: EmbedThemeMode) {
     if (value && value !== 'auto') this.setAttribute('theme', value);
     else this.removeAttribute('theme');
+  }
+
+  get indent(): IndentSize {
+    return normalizeIndentSize(this.getAttribute('indent'));
+  }
+
+  set indent(value: IndentSize) {
+    const normalized = normalizeIndentSize(value);
+    if (normalized === 2) this.removeAttribute('indent');
+    else this.setAttribute('indent', String(normalized));
   }
 
   get readOnly(): boolean {
@@ -281,6 +298,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
       this.#setEditorCode(next);
     } else if (name === 'theme') {
       this.#syncTheme();
+    } else if (name === 'indent') {
+      this.#syncIndent();
     } else if (name === 'readonly') {
       this.#syncReadOnly();
     } else if (name === 'label' || name === 'runner' || name === 'fallback' || name === 'playground-url') {
@@ -373,6 +392,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
     if (this.#view) return;
     const isDark = this.#resolveDarkMode();
     const readOnly = this.readOnly;
+    this.#activeIndentSize = this.indent;
 
     const state = EditorState.create({
       doc: this.#currentCode,
@@ -382,10 +402,10 @@ export class EpikKotlinElement extends BaseHTMLElement {
         highlightActiveLine(),
         dropCursor(),
         history(),
-        EditorState.tabSize.of(2),
         kotlinLanguage(),
         kotlinLintStyle,
         kotlinLinter({ delay: 250 }),
+        this.#indentCompartment.of(kotlinIndent(this.#activeIndentSize)),
         this.#autocompleteCompartment.of(kotlinAutocomplete(!readOnly)),
         this.#themeCompartment.of(getIntelliJTheme(isDark)),
         this.#readOnlyCompartment.of([
@@ -462,6 +482,21 @@ export class EpikKotlinElement extends BaseHTMLElement {
     if (this.#view) {
       this.#view.dispatch({
         effects: this.#themeCompartment.reconfigure(getIntelliJTheme(isDark)),
+      });
+    }
+  }
+
+  #syncIndent(): void {
+    const next = this.indent;
+    const prev = this.#activeIndentSize;
+    this.#activeIndentSize = next;
+    if (prev !== next) {
+      const updated = reindentCode(this.code, prev, next);
+      this.#setEditorCode(updated);
+    }
+    if (this.#view) {
+      this.#view.dispatch({
+        effects: this.#indentCompartment.reconfigure(kotlinIndent(next)),
       });
     }
   }

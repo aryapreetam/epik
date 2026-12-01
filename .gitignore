@@ -24,3 +24,7 @@ __pycache__/
 .DS_Store
 .env
 .env.local
+
+# Internal planning & guidelines (never committed)
+docs-to-ignore
+docs-to-ignore/**

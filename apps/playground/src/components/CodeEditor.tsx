@@ -12,9 +12,11 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import {
   getIntelliJTheme,
   kotlinAutocomplete,
+  kotlinIndent,
   kotlinLanguage,
   kotlinLintStyle,
   kotlinLinter,
+  type IndentSize,
 } from '@epik-js/codemirror';
 
 export interface CodeEditorProps {
@@ -24,6 +26,7 @@ export interface CodeEditorProps {
   isDark?: boolean;
   readOnly?: boolean;
   autocompleteEnabled?: boolean;
+  indentSize?: IndentSize;
   className?: string;
 }
 
@@ -34,6 +37,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   isDark = true,
   readOnly = false,
   autocompleteEnabled = true,
+  indentSize = 2,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -41,10 +45,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRun);
   const initialValueRef = useRef(value);
-  const initialSettingsRef = useRef({ isDark, readOnly, autocompleteEnabled });
+  const initialSettingsRef = useRef({ isDark, readOnly, autocompleteEnabled, indentSize });
   const autocompleteCompartment = useMemo(() => new Compartment(), []);
   const themeCompartment = useMemo(() => new Compartment(), []);
   const readOnlyCompartment = useMemo(() => new Compartment(), []);
+  const indentCompartment = useMemo(() => new Compartment(), []);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -79,10 +84,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         highlightActiveLine(),
         dropCursor(),
         history(),
-        EditorState.tabSize.of(2),
         kotlinLanguage(),
         kotlinLintStyle,
         kotlinLinter({ delay: 200 }),
+        indentCompartment.of(kotlinIndent(initial.indentSize)),
         autocompleteCompartment.of(kotlinAutocomplete(initial.autocompleteEnabled && !initial.readOnly)),
         themeCompartment.of(getIntelliJTheme(initial.isDark)),
         readOnlyCompartment.of([
@@ -113,7 +118,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       view.destroy();
       viewRef.current = null;
     };
-  }, [autocompleteCompartment, themeCompartment, readOnlyCompartment]);
+  }, [autocompleteCompartment, themeCompartment, readOnlyCompartment, indentCompartment]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: indentCompartment.reconfigure(kotlinIndent(indentSize)),
+    });
+  }, [indentSize, indentCompartment]);
 
   useEffect(() => {
     viewRef.current?.dispatch({
