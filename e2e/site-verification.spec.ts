@@ -163,4 +163,29 @@ test.describe('Epik GitHub Pages Site & Playground Verification', () => {
     expect(embedRunBox!.x + embedRunBox!.width).toBeLessThanOrEqual(375);
     expect(pageErrors).toEqual([]);
   });
+
+  test('Playground distinguishes Unsupported in Epik Local from regular type errors', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/epik/playground/');
+    const editor = page.locator('.cm-editor');
+    await expect(editor).toBeVisible({ timeout: 10_000 });
+
+    await editor.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await page.keyboard.type('inline fun <reified T> id() {}');
+    await page.locator('button[title*="Run Code"]').click();
+
+    await expect(page.locator('.pg-problem-tag')).toHaveText('Unsupported in Epik Local', { timeout: 10_000 });
+
+    await editor.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await page.keyboard.type('val n: Int = "mismatch"');
+    await page.locator('button[title*="Run Code"]').click();
+
+    await expect(page.locator('.pg-problems-content')).toContainText('Type mismatch', { timeout: 10_000 });
+    await expect(page.locator('.pg-problem-tag')).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
 });

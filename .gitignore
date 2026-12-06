@@ -13,6 +13,7 @@ coverage/
 test-results/
 playwright-report/
 blob-report/
+.cache/
 
 # Python / MkDocs virtualenvs
 .venv/
@@ -25,6 +26,7 @@ __pycache__/
 .env
 .env.local
 
-# Internal planning & guidelines (never committed)
+# Internal planning, agent instructions & guidelines (never committed)
+AGENTS.md
 docs-to-ignore
 docs-to-ignore/**

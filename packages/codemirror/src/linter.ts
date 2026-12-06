@@ -21,7 +21,7 @@ export function toEditorDiagnostic(doc: Text, diagnostic: CompilerDiagnostic): D
     to,
     message: diagnostic.message,
     severity: diagnostic.severity,
-    source: 'Kotlin',
+    source: diagnostic.kind === 'unsupported' ? 'Epik Local' : 'Kotlin',
   };
 }
 

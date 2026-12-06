@@ -85,8 +85,10 @@ export const benchmarks: CompilerBenchmark[] = [
   { suite: 'Stdlib & Text', name: 'Named arguments and integer division', code: `fun combine(a: Int = 2, b: Int = 3): Int = a * 10 + b
   fun main() { println(combine(b = 8)); println(-7 / 2); println('A' + 2); println('Z' - 'A') }`, expected: '28\n-3\nC\n25' },
   { suite: 'Coroutines', name: 'runBlocking launch child completion', code: `import kotlinx.coroutines.*
-  fun main() = runBlocking {
-    launch { delay(1L); println("child") }
+  fun main() {
+    runBlocking {
+      launch { delay(1L); println("child") }
+    }
   }`, expected: 'child' },
   { suite: 'Coroutines', name: 'suspend async await', code: `import kotlinx.coroutines.*
   suspend fun answer(): Int { delay(1L); return 21 }
@@ -120,4 +122,125 @@ export const benchmarks: CompilerBenchmark[] = [
     val result = flow { emit(1); emit(2); emit(3) }.map { it * 2 }.toList()
     println(result)
   }`, expected: '[2, 4, 6]' },
+  { suite: 'Coroutines', name: 'Job cancel and structured exception propagation', code: `import kotlinx.coroutines.*
+  import kotlinx.coroutines.sync.*
+  fun main() {
+    runBlocking {
+      val job = launch {
+        delay(500L)
+        println("unreachable")
+      }
+      delay(10L)
+      job.cancel()
+      job.join()
+      val m = Mutex()
+      try {
+        m.withLock { throw IllegalStateException("unlock-check") }
+      } catch (e: Exception) {
+        println(e.message)
+      }
+      m.withLock { println("reacquired") }
+      try {
+        coroutineScope {
+          launch { delay(200L); println("sibling-unreachable") }
+          launch { delay(10L); throw RuntimeException("sibling-boom") }
+        }
+      } catch (e: Exception) {
+        println(e.message)
+      }
+    }
+  }`, expected: 'unlock-check\nreacquired\nsibling-boom' },
+  { suite: 'Semantics', name: 'Euclidean mod vs remainder on negative Int and Long', code: `fun main() {
+    println("\${(-7).rem(2)}:\${(-7).mod(2)}:\${7.mod(-2)}:\${(-7).mod(-2)}")
+    println("\${(-7L).rem(2L)}:\${(-7L).mod(2L)}:\${(-7L).mod(2)}")
+  }`, expected: '-1:1:-1:-1\n-1:1:1' },
+  { suite: 'Semantics', name: 'Int and Long radix toString and toInt', code: `fun main() {
+    println("\${255.toString(16)}:\${10.toString(2)}:\${(-15).toString(16)}")
+    println("\${255L.toString(16)}:\${(1L shl 40).toString(16)}")
+    println("\${"ff".toInt(16)}:\${"1010".toInt(2)}:\${"zz".toIntOrNull(16)}")
+  }`, expected: 'ff:1010:-f\nff:10000000000\n255:10:null' },
+  { suite: 'Semantics', name: 'Mixed Long and Double comparison and IEEE NaN', code: `fun main() {
+    println("\${1L < 1.5}:\${1.5 > 1L}:\${1L >= 1.5}:\${1L < 1e20}:\${1L < Double.NaN}:\${1L > Double.NaN}")
+    println("\${minOf(Double.NaN, 1.0)}:\${maxOf(Double.NaN, 1.0)}")
+  }`, expected: 'true:true:false:true:false:false\nNaN:NaN' },
+  { suite: 'Semantics', name: 'kotlin.math and java.lang.Math parity on Int Long Double', code: `import kotlin.math.*
+  fun main() {
+    val a = (1L shl 55) + 1L
+    val b = (1L shl 55) + 3L
+    println("\${abs(Int.MIN_VALUE)}:\${abs(Long.MIN_VALUE)}:\${Math.abs(Int.MIN_VALUE)}")
+    println("\${Math.max(a, b)}:\${Math.max(a, b) is Long}:\${Math.min(a, b)}")
+    println("\${Math.round(-1.5)}:\${Math.round(2.5)}:\${Math.round(2.5) is Long}")
+    println("\${floor(2.9)}:\${ceil(2.1)}:\${round(2.5)}:\${round(3.5)}:\${2.6.roundToInt()}:\${(-1.5).roundToLong()}")
+  }`, expected: '-2147483648:-9223372036854775808:-2147483648\n36028797018963971:true:36028797018963969\n-1:3:true\n2.0:3.0:2.0:4.0:3:-1' },
+  { suite: 'Semantics', name: 'Empty sumOf Long type and Int plus Float rounding', code: `fun main() {
+    val emptyLong = emptyList<Int>().sumOf { it.toLong() }
+    val doubles = listOf(1, 2).sumOf { 1.0 }
+    val x = 1 + 0.1f
+    val y = 0.1f + 1
+    println("\${emptyLong is Long}:\${emptyLong}:\${doubles}:\${x == y}")
+  }`, expected: 'true:0:2.0:true' },
+  { suite: 'Algorithms', name: 'PriorityQueue contains remove clear and structural equality', code: `import java.util.*
+  data class Task(val priority: Int, val name: String)
+  fun main() {
+    val pq = PriorityQueue<Task>(Comparator { a, b -> a.priority.compareTo(b.priority) })
+    pq.add(Task(3, "c")); pq.add(Task(1, "a")); pq.add(Task(2, "b"))
+    println("\${pq.contains(Task(2, "b"))}:\${pq.remove(Task(2, "b"))}:\${pq.contains(Task(2, "b"))}:\${pq.element().name}")
+    println("\${pq.poll()!!.name}:\${pq.poll()!!.name}")
+    pq.add(Task(9, "z")); pq.clear()
+    println("\${pq.isEmpty()}:\${pq.size}")
+  }`, expected: 'true:true:false:a\na:c\ntrue:0' },
+  { suite: 'Algorithms', name: 'TreeMap headMap tailMap entries and TreeSet range views', code: `import java.util.*
+  fun main() {
+    val tm = TreeMap<Int, String>()
+    tm[10] = "a"; tm[20] = "b"; tm[30] = "c"; tm[40] = "d"
+    println("\${tm.headMap(30).size}:\${tm.tailMap(20).size}:\${tm.getOrDefault(99, "none")}")
+    println("\${tm.containsValue("b")}:\${tm.firstEntry()!!.key}=\${tm.firstEntry()!!.value}:\${tm.pollLastEntry()!!.key}")
+    val ts = TreeSet<Int>()
+    listOf(5, 1, 3, 7, 9).forEach { ts.add(it) }
+    println("\${ts.headSet(5)}:\${ts.tailSet(5)}:\${ts.subSet(3, 9)}")
+  }`, expected: '2:3:none\ntrue:10=a:40\n[1, 3]:[5, 7, 9]:[3, 5, 7]' },
+  { suite: 'Algorithms', name: 'Array copyOf copyOfRange fill contentEquals and binarySearch', code: `fun main() {
+    val a = intArrayOf(5, 1, 4, 2, 3)
+    val b = a.copyOf()
+    a.sort()
+    val slice = a.copyOfRange(1, 4)
+    val padded = slice.copyOf(5)
+    padded.fill(9, 3, 5)
+    println("\${a.contentToString()}:\${b.contentEquals(intArrayOf(5, 1, 4, 2, 3))}:\${padded.contentToString()}")
+    println("\${a.binarySearch(4)}:\${listOf(1, 3, 5, 7, 9).binarySearch(5)}:\${listOf(1, 3, 5, 7, 9).binarySearch(4)}")
+  }`, expected: '[1, 2, 3, 4, 5]:true:[2, 3, 4, 9, 9]\n3:2:-3' },
+  { suite: 'Algorithms', name: 'ArrayDeque safe null removal and boundary checks', code: `fun main() {
+    val dq = ArrayDeque<Int>()
+    dq.addLast(10); dq.addFirst(5); dq.addLast(20)
+    println("\${dq.removeFirstOrNull()}:\${dq.removeLastOrNull()}:\${dq.removeFirstOrNull()}:\${dq.removeFirstOrNull()}:\${dq.removeLastOrNull()}")
+  }`, expected: '5:20:10:null:null' },
+  { suite: 'Stdlib & Text', name: 'StringBuilder deleteCharAt insert setCharAt and substring', code: `fun main() {
+    val sb = StringBuilder("abcdef")
+    sb.deleteCharAt(1)
+    sb.insert(1, 'X')
+    sb.setCharAt(0, 'Z')
+    println("$sb:\${sb.substring(1, 4)}")
+  }`, expected: 'ZXcdef:Xcd' },
+  { suite: 'Stdlib & Text', name: 'String trimStart trimEnd removeSurrounding replaceFirst and orEmpty', code: `fun main() {
+    val s: String? = null
+    val xs: List<Int>? = null
+    println("\${"  hi  ".trimStart()}|" + "  hi  ".trimEnd() + "|\${"[ok]".removeSurrounding("[", "]")}")
+    println("\${"aba".replaceFirst("a", "X")}:\${"abc123".matches(Regex("[a-z]+[0-9]+"))}:\${s.orEmpty().length}:\${xs.orEmpty().size}")
+  }`, expected: 'hi  |  hi|ok\nXba:true:0:0' },
+  { suite: 'Stdlib & Text', name: 'Collections windowed partialWindows coerceIn range and mapValues', code: `fun main() {
+    println(listOf(1, 2, 3, 4).windowed(3, 1, partialWindows = true))
+    println("\${10.coerceIn(0..5)}:\${(-3).coerceIn(0..5)}:\${3.coerceIn(0..5)}")
+    val m = mapOf("a" to 1, "b" to 2)
+    println("\${m.mapValues { it.value * 10 }}:\${m.getOrElse("z") { 42 }}")
+    val ml = mutableListOf(1, 2, 3, 4, 5)
+    ml.removeAll { it % 2 == 0 }
+    println("\${ml}:\${ml.average()}:\${ml.find { it > 2 }}:\${ml.findLast { it < 5 }}")
+  }`, expected: '[[1, 2, 3], [2, 3, 4], [3, 4], [4]]\n5:0:3\n{a=10, b=20}:42\n[1, 3, 5]:3.0:3:3' },
+  { suite: 'Semantics', name: 'Char case predicates and conversions', code: `fun main() {
+    println("\${'A'.isUpperCase()}:\${'a'.isLowerCase()}:\${'A'.lowercaseChar()}:\${'z'.uppercaseChar()}:\${'7'.digitToInt()}:\${'F'.digitToInt(16)}")
+  }`, expected: 'true:true:a:Z:7:15' },
+  { suite: 'Semantics', name: 'Numeric absoluteValue property and Int/Long overflow guards', code: `import kotlin.math.absoluteValue
+  fun main() {
+    println("\${(-42).absoluteValue}:\${Int.MIN_VALUE.absoluteValue}:\${Long.MIN_VALUE.absoluteValue}:\${(-2.5).absoluteValue}")
+  }`, expected: '42:-2147483648:-9223372036854775808:2.5' },
 ];

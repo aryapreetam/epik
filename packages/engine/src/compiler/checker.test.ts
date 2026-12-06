@@ -380,3 +380,56 @@ describe('return-path analysis', () => {
     locatedError(source, "A 'return' expression is required in a function with a block body");
   });
 });
+
+describe('unsupported feature diagnostics (Phase 2A)', () => {
+  const expectUnsupported = (source: string, feature: string) => {
+    const result = analyzeKotlin(source);
+    expect(result.diagnostics.some(d => d.kind === 'unsupported' && d.feature === feature), `${source} -> expected ${feature}, got ${JSON.stringify(result.diagnostics)}`).toBe(true);
+  };
+
+  it('flags unsupported Kotlin language and platform features with structured metadata', () => {
+    expectUnsupported('inline fun <reified T> id() {}', 'reified-type-parameter');
+    expectUnsupported('class Box<out T>(val v: T)', 'variance-projection');
+    expectUnsupported('val lazyVal: Int by lazy { 1 }', 'delegated-property');
+    expectUnsupported('fun main() { println(String::class) }', 'reflection');
+    expectUnsupported('fun f() = 1\nfun main() { val ref = ::f }', 'callable-reference');
+    expectUnsupported('import java.io.File\nfun main() {}', 'jvm-platform-api');
+    expectUnsupported('import java.util.Collections\nfun main() {}', 'jvm-platform-api');
+    expectUnsupported('@file:Suppress("UNUSED")\nfun main() {}', 'annotations');
+    expectUnsupported('value class Meter(val n: Int)', 'inline-class');
+    expectUnsupported('class Outer { inner class Inner }', 'inner-class');
+    expectUnsupported('class C { companion object { fun ok() = 1 } }', 'companion-object');
+    expectUnsupported('class C { init { println(1) } }', 'init-block');
+    expectUnsupported('interface I { fun f(): Int }', 'interface-declaration');
+    expectUnsupported('data class P(val x: Int) { operator fun plus(o: P) = P(x + o.x) }', 'operator-overloading');
+    expectUnsupported('fun <T> List<T>.second() = this[1]', 'extension-function');
+    expectUnsupported('fun sum(vararg xs: Int) = xs.size', 'vararg-parameter');
+    expectUnsupported('fun take(xs: IntArray) {}\nfun main() { val a = intArrayOf(1); take(*a) }', 'spread-operator');
+    expectUnsupported('class Holder { lateinit var name: String }', 'lateinit-property');
+    expectUnsupported('tailrec fun down(n: Int): Int = if (n <= 0) 0 else down(n - 1)', 'tailrec-optimization');
+    expectUnsupported('class MyEx : Exception("boom")', 'subclass-builtin');
+    expectUnsupported('fun checkCast(x: Any) = x as Array<Int>', 'reified-array-cast');
+    expectUnsupported('fun badRange() = 1.0..2.0', 'comparable-range');
+    expectUnsupported('fun main() { run { return } }', 'non-local-return');
+    expectUnsupported('fun main() { while (true) { listOf(1).forEach { break } } }', 'non-local-break-continue');
+    expectUnsupported('fun checkBig(x: Any) = x is BigInteger', 'unsupported-stdlib-type');
+  });
+
+  it('keeps regular user syntax/type errors unclassified (never kind="unsupported")', () => {
+    for (const source of [
+      'fun f(x: Any) = x is List<Int>',
+      'fun f(x: Any) = x is TypoType',
+      'fun f() { try { println(1) } catch (e: TypoEx) {} }',
+      'fun f(): Int { val action = { return 1 }; return 0 }',
+      'val n: Int = "bad"',
+    ]) {
+      const result = analyzeKotlin(source);
+      expect(result.diagnostics.length, source).toBeGreaterThan(0);
+      expect(result.diagnostics.every(d => d.kind !== 'unsupported'), `${source}: ${JSON.stringify(result.diagnostics)}`).toBe(true);
+    }
+  });
+
+  it('continues accepting valid labeled return@forEach cleanly', () => {
+    valid('fun main() { listOf(1, 2, 3).forEach { if (it == 2) return@forEach; println(it) } }');
+  });
+});

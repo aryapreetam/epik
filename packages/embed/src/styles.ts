@@ -239,6 +239,21 @@ export const EMBED_CSS = `
     font-weight: 600;
   }
 
+  .epik-output-notice {
+    margin: 8px 12px 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--_epik-accent) 45%, var(--_epik-border));
+    background: color-mix(in srgb, var(--_epik-accent) 11%, transparent);
+    color: var(--_epik-fg);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .epik-output-notice[hidden] {
+    display: none;
+  }
+
   .epik-output-body {
     margin: 0;
     padding: 10px 14px;

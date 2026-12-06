@@ -153,7 +153,7 @@ export function createCoroutineBridge(options: { virtualTime?: boolean } = {}): 
     function supportsMethod(receiver: any, name: string): boolean {
       if (receiver == null) return false;
       switch (name) {
-        case 'join': return Kotlin.isType(receiver, C.Job);
+        case 'join': case 'cancel': return Kotlin.isType(receiver, C.Job);
         case 'await': return Kotlin.isType(receiver, C.Deferred);
         case 'lock': case 'unlock': case 'withLock': return Kotlin.isType(receiver, C.sync.Mutex);
         case 'map': case 'filter': case 'collect': case 'toList': return Kotlin.isType(receiver, C.flow.Flow);
@@ -168,6 +168,10 @@ export function createCoroutineBridge(options: { virtualTime?: boolean } = {}): 
         case 'join': case 'await':
           arity(name, args, 0);
           return suspend(continuation => receiver[name](continuation));
+        case 'cancel':
+          arity(name, args, 0);
+          receiver.cancel();
+          return undefined;
         case 'lock':
           arity(name, args, 0, 1);
           return suspend(continuation => receiver.lock_s8jyv4$(args[0], continuation));

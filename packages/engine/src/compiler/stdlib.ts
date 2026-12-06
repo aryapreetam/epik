@@ -9,6 +9,7 @@ const S = K.kotlin.sequences;
 const T = K.kotlin.text;
 const G = K.kotlin.ranges;
 const P = K.kotlin.comparisons;
+const M = K.kotlin.math;
 type Args = any[];
 type Dispatch = Record<string, string>;
 const own = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
@@ -86,9 +87,10 @@ const stringHelpers: Dispatch = {
 
 /** The only runtime surface exposed to compiler-generated code. K stays private. */
 export function createRuntime(onStdout: (chunk: string) => void) {
-  type Registration = { name: string; ctor: any; fields: Set<string>; methods: Map<string, Function>; getters: Map<string, PropertyDescriptor>; data: boolean };
+  type Registration = { name: string; ctor: any; ctors: Set<any>; astKey?: string; fields: Set<string>; methods: Map<string, Function>; getters: Map<string, PropertyDescriptor>; data: boolean };
   const classes = new Map<string, Registration>();
   const prototypes = new WeakMap<object, Registration>();
+  const registeredCtors = new WeakSet<Function>();
   const comparators = new WeakSet<object>();
   const destructured = new WeakSet<object>();
   const iterators = new WeakSet<object>();
@@ -107,8 +109,34 @@ export function createRuntime(onStdout: (chunk: string) => void) {
   const isJava = (v: any) => v instanceof PriorityQueue || v instanceof TreeMap || v instanceof TreeSet;
   const registered = (v: any): Registration | undefined => object(v) ? prototypes.get(Object.getPrototypeOf(v)) : undefined;
   const nonNull = (v: any) => K.ensureNotNull(v);
+  const exceptionClasses: Record<string, any> = {
+    Error: K.kotlin.Error,
+    Exception: K.kotlin.Exception,
+    RuntimeException: K.kotlin.RuntimeException,
+    IllegalArgumentException: K.kotlin.IllegalArgumentException,
+    IllegalStateException: K.kotlin.IllegalStateException,
+    UnsupportedOperationException: K.kotlin.UnsupportedOperationException,
+    IndexOutOfBoundsException: K.kotlin.IndexOutOfBoundsException,
+    NoSuchElementException: K.kotlin.NoSuchElementException,
+    NullPointerException: K.kotlin.NullPointerException,
+    ArithmeticException: K.kotlin.ArithmeticException,
+    ClassCastException: K.kotlin.ClassCastException,
+    AssertionError: K.kotlin.AssertionError,
+    NumberFormatException: K.kotlin.NumberFormatException,
+    NotImplementedError: K.kotlin.NotImplementedError,
+  };
+  const makeThrowable = (kind: string, message?: any, cause?: any): Error => {
+    const msg = message === undefined ? null : message == null ? null : str(message);
+    if (kind === 'Throwable') {
+      return cause !== undefined && cause !== null ? new Error(msg ?? String(cause), { cause }) : new Error(msg ?? undefined);
+    }
+    const Ctor = own(exceptionClasses, kind) ? exceptionClasses[kind] : undefined;
+    if (!Ctor) return fail('exception', kind);
+    return new Ctor(msg, cause ?? null);
+  };
+  const unit = K.kotlin.Unit;
   function checkValue(v: any): void {
-    if (!object(v) || registered(v) || isArray(v) || isLong(v) || K.isChar(v) ||
+    if (!object(v) || typeof v === 'function' || v === unit || v instanceof Error || registered(v) || isArray(v) || isLong(v) || K.isChar(v) ||
       isMap(v) || type(v, C.Iterable) || isSeq(v) || isJava(v) || isProgression(v) ||
       v instanceof K.kotlin.Pair || v instanceof K.kotlin.Triple || v instanceof T.Regex ||
       v instanceof T.StringBuilder || v instanceof T.RegexOption || v instanceof T.MatchGroup ||
@@ -116,10 +144,81 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       comparators.has(v) || destructured.has(v) || iterators.has(v) || javaEntries.has(v)) return;
     fail('unregistered receiver', typeof v);
   }
-  const str = (v: any): string => { checkValue(v); return K.toString(v == null ? null : v); };
+  const str = (v: any, hint?: string): string => {
+    checkValue(v);
+    if (v === undefined || v === null) return 'null';
+    if (v === unit) return 'kotlin.Unit';
+    if (typeof v === 'number' && /^(Double|Float)\??$/.test(hint ?? '') && Number.isInteger(v) && !/[.eE]/.test(String(v))) {
+      return (Object.is(v, -0) ? '-0' : String(v)) + '.0';
+    }
+    if (v instanceof TreeMap) {
+      const parts: string[] = [];
+      for (const entry of v.entries()) parts.push(`${str(entry.key)}=${str(entry.value)}`);
+      return `{${parts.join(', ')}}`;
+    }
+    if (v instanceof TreeSet || v instanceof PriorityQueue) {
+      const parts: string[] = [];
+      for (const item of v) parts.push(str(item));
+      return `[${parts.join(', ')}]`;
+    }
+    return K.toString(v);
+  };
+  const dataStr = (v: any): string => {
+    if (v != null && isArray(v)) {
+      const parts: string[] = [];
+      for (const item of iterate(v)) parts.push(str(item));
+      return `[${parts.join(', ')}]`;
+    }
+    return str(v);
+  };
   const equals = (a: any, b: any): boolean => { checkValue(a); checkValue(b); return K.equals(a == null ? null : a, b == null ? null : b); };
-  const hashCode = (v: any): number => { checkValue(v); return K.hashCode(v == null ? null : v); };
-  const long = (decimal: string) => T.toLong_pdl1vz$(decimal);
+  const hashCode = (v: any): number => {
+    checkValue(v);
+    if (Object.is(v, -0)) return -2147483648;
+    return K.hashCode(v == null ? null : v);
+  };
+  const fromBigInt64 = (val: bigint) => {
+    const signed = BigInt.asIntN(64, val);
+    return K.Long.fromBits(Number(BigInt.asIntN(32, signed)), Number(BigInt.asIntN(32, signed >> 32n)));
+  };
+  const long = (literal: string) => {
+    const clean = String(literal).replace(/_/g, '');
+    const neg = clean.startsWith('-');
+    const digits = neg ? clean.slice(1) : clean;
+    if (/^0[bBxX]/.test(digits)) {
+      return fromBigInt64(neg ? -BigInt(digits) : BigInt(digits));
+    }
+    return T.toLong_pdl1vz$(clean);
+  };
+  const compareLongAndDouble = (longVal: any, numVal: number): number => {
+    if (numVal === Infinity) return -1;
+    if (numVal === -Infinity) return 1;
+    if (numVal < -9223372036854775808) return 1;
+    if (numVal >= 9223372036854775808) return -1;
+    const fl = Math.floor(numVal);
+    const lBig = BigInt(longVal.toString());
+    const fBig = BigInt(fl);
+    if (lBig < fBig) return -1;
+    if (lBig > fBig) return 1;
+    return numVal === fl ? 0 : -1;
+  };
+  const javaMathRoundDouble = (x: number): any => {
+    if (Number.isNaN(x)) return K.Long.ZERO;
+    if (x >= 9223372036854775808) return K.Long.MAX_VALUE;
+    if (x <= -9223372036854775808) return K.Long.MIN_VALUE;
+    const fl = Math.floor(x);
+    const res = BigInt(fl) + (x - fl >= 0.5 ? 1n : 0n);
+    if (res >= 9223372036854775807n) return K.Long.MAX_VALUE;
+    return fromBigInt64(res);
+  };
+  const javaMathRoundFloat = (x: number): number => {
+    if (Number.isNaN(x)) return 0;
+    if (x >= 2147483647) return 2147483647;
+    if (x <= -2147483648) return -2147483648;
+    const fl = Math.floor(x);
+    const res = fl + (x - fl >= 0.5 ? 1 : 0);
+    return res >= 2147483647 ? 2147483647 : res | 0;
+  };
   const asLong = (v: any) => isLong(v) ? v : K.numberToLong(v);
   const char = (value: string) => {
     if (typeof value !== 'string' || value.length !== 1) throw new Error('Char requires exactly one UTF-16 code unit');
@@ -149,7 +248,7 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     nonNull(value);
     if (isSeq(value)) return S.asIterable_veqyi0$(value);
     if (isMap(value)) return value.entries;
-    if (typeof value === 'string') return T.toList_gw00vp$(value);
+    if (typeof value === 'string' || value instanceof T.StringBuilder) return T.toList_gw00vp$(value.toString());
     if (isArray(value)) return K.isCharArray(value) ? C.asIterable_355ntz$(value) : C.asIterable_us0mfu$(value);
     if (type(value, C.Iterable)) return value;
     if (isJava(value)) return { iterator: () => jsIterator((function* () {
@@ -183,7 +282,7 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     const iterator = kotlinIterable(value).iterator();
     while (iterator.hasNext()) yield iterator.next();
   }
-  function registerClass(name: string, ctor: any, fields: string[], data: boolean): void {
+  function registerClass(name: string, ctor: any, fields: string[], data: boolean, astKey?: string): void {
     safeName(name);
     if (typeof ctor !== 'function' || !ctor.prototype || ctor === Object || ctor === Function)
       throw new Error(`Invalid class registration: ${name}`);
@@ -202,13 +301,16 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     // the emitter's responsibility; registration does not synthesize data classes.
     if (methods.has('compareTo') && !methods.has('compareTo_11rb$'))
       Object.defineProperty(ctor.prototype, 'compareTo_11rb$', { value: methods.get('compareTo'), configurable: true });
-    const info = { name, ctor, fields: new Set([...(parent?.fields ?? []), ...fields]), methods, getters, data };
+    const prev = classes.get(name);
+    const ctors = prev && astKey && prev.astKey === astKey ? new Set([...prev.ctors, ctor]) : new Set([ctor]);
+    const info: Registration = { name, ctor, ctors, astKey, fields: new Set([...(parent?.fields ?? []), ...fields]), methods, getters, data };
     classes.set(name, info);
     prototypes.set(ctor.prototype, info);
+    registeredCtors.add(ctor);
   }
   function arrayIndex(value: any, key: any): number {
     if (!Number.isInteger(key) || key < 0 || key >= value.length)
-      throw K.kotlin.IndexOutOfBoundsException_init(`Index ${str(key)} out of bounds for length ${value.length}`);
+      throw makeThrowable('IndexOutOfBoundsException', `Index ${str(key)} out of bounds for length ${value.length}`);
     return key;
   }
   function index(value: any, key: any): any {
@@ -217,6 +319,7 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (value instanceof TreeMap) return value.get(key);
     if (isList(value)) return value.get_za3lpa$(key);
     if (typeof value === 'string') return char(value.charAt(arrayIndex(value, key)));
+    if (value instanceof T.StringBuilder) return K.toBoxedChar(value.charCodeAt(arrayIndex(value, key)));
     if (isArray(value)) return K.isCharArray(value) ? K.toBoxedChar(value[arrayIndex(value, key)]) : value[arrayIndex(value, key)];
     if (type(value, T.MatchGroupCollection)) return member(value, 'get_za3lpa$', [key]);
     const info = registered(value);
@@ -228,18 +331,26 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (isMap(value)) return value.put_xwzc9p$(key, item);
     if (value instanceof TreeMap) return value.put(key, item);
     if (isList(value)) return value.set_wxm5ur$(key, item);
+    if (value instanceof T.StringBuilder) { value.set_6t1mh3$(arrayIndex(value, key), code(item)); return; }
     if (isArray(value)) { value[arrayIndex(value, key)] = K.isCharArray(value) ? code(item) : item; return; }
     const info = registered(value);
     if (info?.methods.has('set')) return info.methods.get('set')!.call(value, key, item);
     return fail('indexed assignment', typeof value);
   }
-  function get(value: any, name: string): any {
+  function get(value: any, name: string, recvType?: string): any {
     safeName(name); nonNull(value);
     if (object(value) && statics.has(value)) {
       const props = statics.get(value)!;
       if (own(props, name)) return props[name];
       return fail('static property', name);
     }
+    if (name === 'absoluteValue' && (typeof value === 'number' || isLong(value))) {
+      if (isLong(value)) return M.abs_s8cxhz$(value);
+      if (recvType === 'Float') return Math.fround(Math.abs(value));
+      if (recvType === 'Double' || !Number.isInteger(value)) return Math.abs(value);
+      return M.abs_za3lpa$(value | 0);
+    }
+    if (value instanceof Error && (name === 'message' || name === 'cause')) return (value as any)[name] ?? null;
     if ((typeof value === 'function' || object(value)) && own(value, name)) return value[name];
     const info = registered(value);
     if (info) {
@@ -297,9 +408,14 @@ export function createRuntime(onStdout: (chunk: string) => void) {
   function is(value: any, name: string): boolean {
     safeName(name);
     const nullable = name.endsWith('?');
-    const base = name.replace(/\?$/, '').replace(/<.*>/, '').split('.').pop()!;
+    const plain = name.replace(/\?$/, '').replace(/<.*>/, '');
+    const base = plain.split('.').pop()!;
     if (value == null) return nullable;
-    if (classes.has(base)) return value instanceof classes.get(base)!.ctor;
+    const reg = classes.get(plain) ?? classes.get(base);
+    if (reg) {
+      for (const ctor of reg.ctors) if (value instanceof ctor) return true;
+      return false;
+    }
     switch (base) {
       case 'Any': return true;
       case 'Nothing': return false;
@@ -325,10 +441,24 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       case 'PriorityQueue': return value instanceof PriorityQueue;
       case 'TreeMap': return value instanceof TreeMap;
       case 'TreeSet': return value instanceof TreeSet;
-      case 'Throwable': case 'Exception': case 'Error': case 'RuntimeException':
-      case 'IllegalArgumentException': case 'IllegalStateException': case 'IndexOutOfBoundsException':
-      case 'NoSuchElementException': case 'NullPointerException': case 'ArithmeticException':
-        return value instanceof Error || (object(value) && K.isType(value, K.kotlin.Throwable));
+      case 'Throwable':
+        return value instanceof Error || (object(value) && type(value, K.kotlin.Error));
+      case 'Error':
+      case 'Exception': case 'RuntimeException': case 'IllegalArgumentException': case 'IllegalStateException':
+      case 'UnsupportedOperationException': case 'NoSuchElementException': case 'NullPointerException':
+      case 'ArithmeticException': case 'ClassCastException': case 'AssertionError':
+      case 'NumberFormatException': case 'NotImplementedError':
+        return object(value) && type(value, exceptionClasses[base]);
+      case 'IndexOutOfBoundsException':
+        return (object(value) && type(value, exceptionClasses[base])) || value instanceof RangeError;
+      case 'CharSequence':
+        return typeof value === 'string' || value instanceof T.StringBuilder;
+      case 'Comparable':
+        return typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean' ||
+          isLong(value) || K.isChar(value) || type(value, K.kotlin.Comparable) ||
+          !!registered(value)?.methods.has('compareTo');
+      case 'Unit':
+        return value === unit;
     }
     if (classes.has(base)) return value instanceof classes.get(base)!.ctor;
     const types: Record<string, any> = { Iterable: C.Iterable, Collection: C.Collection, MutableCollection: C.MutableCollection,
@@ -338,9 +468,26 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       IntRange: G.IntRange, LongRange: G.LongRange, CharRange: G.CharRange };
     return own(types, base) ? type(value, types[base]) : fail('type', name);
   }
+  const isPrimNumType = (t?: string) => !!t && /^(Byte|Short|Int|Float|Double)\??$/.test(t);
+  const isAnyNumType = (t?: string) => !!t && /^(Byte|Short|Int|Long|Float|Double)\??$/.test(t);
+  const doubleEqualsLong = (d: number, l: any): boolean => {
+    if (!Number.isFinite(d)) return false;
+    if (d === 0) return l.isZero();
+    return Number.isInteger(d) && d >= -9223372036854775808 && d < 9223372036854775808 && BigInt(d) === BigInt(l.toString());
+  };
   function binary(op: string, a: any, b: any, leftType?: string, rightType?: string): any {
-    if (op === '==') return equals(a, b);
-    if (op === '!=') return !equals(a, b);
+    if (op === '==' || op === '!=') {
+      let eq: boolean;
+      if (a != null && b != null && isAnyNumType(leftType) && isAnyNumType(rightType)) {
+        if (typeof a === 'number' && typeof b === 'number') eq = a === b;
+        else if (typeof a === 'number' && isLong(b)) eq = doubleEqualsLong(a, b);
+        else if (isLong(a) && typeof b === 'number') eq = doubleEqualsLong(b, a);
+        else eq = equals(a, b);
+      } else {
+        eq = equals(a, b);
+      }
+      return op === '==' ? eq : !eq;
+    }
     if (op === '===') return a === b;
     if (op === '!==') return a !== b;
     if (op === '?:') return a == null ? b : a;
@@ -348,7 +495,7 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (op === '||') return a || b;
     if (op === 'in' || op === '!in') { const result = method(b, 'contains', [a]); return op === 'in' ? result : !result; }
     if (op === 'to') return new K.kotlin.Pair(a, b);
-    if (op === '+' && (typeof a === 'string' || typeof b === 'string')) return str(a) + str(b);
+    if (op === '+' && (typeof a === 'string' || typeof b === 'string')) return str(a, leftType) + str(b, rightType);
     if (op === '..' || op === '..<' || op === 'until' || op === 'downTo') {
       if (K.isChar(a) && K.isChar(b)) {
         if (op === 'downTo') return new G.CharProgression(code(a), code(b), -1);
@@ -363,7 +510,21 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       }
       return op === 'downTo' ? G.downTo_dqglrj$(a, b) : op === '..' ? new G.IntRange(a, b) : G.until_dqglrj$(a, b);
     }
+    if (op === 'step') return method(a, 'step', [b]);
     if (['<', '<=', '>', '>='].includes(op)) {
+      if (typeof a === 'number' && typeof b === 'number' && ((!leftType && !rightType) || (isPrimNumType(leftType) && isPrimNumType(rightType)))) {
+        return op === '<' ? a < b : op === '<=' ? a <= b : op === '>' ? a > b : a >= b;
+      }
+      if ((isLong(a) && typeof b === 'number') || (typeof a === 'number' && isLong(b))) {
+        const numSide = typeof a === 'number' ? a : b;
+        const longSide = isLong(a) ? a : b;
+        const floatMixed = /^(Float|Double)\??$/.test(leftType ?? '') || /^(Float|Double)\??$/.test(rightType ?? '') || !Number.isInteger(numSide);
+        if (floatMixed) {
+          if (Number.isNaN(numSide)) return false;
+          const cmp = isLong(a) ? compareLongAndDouble(longSide, numSide) : -compareLongAndDouble(longSide, numSide);
+          return op === '<' ? cmp < 0 : op === '<=' ? cmp <= 0 : op === '>' ? cmp > 0 : cmp >= 0;
+        }
+      }
       let x = a, y = b;
       if (isLong(x) || isLong(y) || leftType === 'Long' || rightType === 'Long') {
         x = asLong(x);
@@ -386,7 +547,9 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (!floating && (isLong(a) || isLong(b) || leftType === 'Long' || rightType === 'Long')) {
       const ops: Dispatch = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'div', '%': 'modulo', and: 'and', or: 'or', xor: 'xor', shl: 'shiftLeft', shr: 'shiftRight', ushr: 'shiftRightUnsigned' };
       if (!own(ops, op)) return fail('Long operator', op);
-      return asLong(a)[ops[op]](['shl', 'shr', 'ushr'].includes(op) ? Number(b) : asLong(b));
+      const rhs = ['shl', 'shr', 'ushr'].includes(op) ? Number(b) : asLong(b);
+      if ((op === '/' || op === '%') && rhs.isZero()) throw makeThrowable('ArithmeticException', '/ by zero');
+      return asLong(a)[ops[op]](rhs);
     }
     if (isLong(a)) a = a.toNumber();
     if (isLong(b)) b = b.toNumber();
@@ -396,8 +559,9 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       if (op === 'xor') return a !== b;
     }
     if (typeof a !== 'number' || typeof b !== 'number') return fail('operator', op);
-    if (!floating && (op === '/' || op === '%') && b === 0) throw K.kotlin.ArithmeticException_init('/ by zero');
-    const finish = (v: number) => floating ? (leftType === 'Float' && rightType !== 'Double' ? Math.fround(v) : v) : v | 0;
+    if (!floating && (op === '/' || op === '%') && b === 0) throw makeThrowable('ArithmeticException', '/ by zero');
+    const isFloatResult = (leftType === 'Float' || rightType === 'Float') && leftType !== 'Double' && rightType !== 'Double';
+    const finish = (v: number) => floating ? (isFloatResult ? Math.fround(v) : v) : v | 0;
     switch (op) {
       case '+': return finish(a + b);
       case '-': return finish(a - b);
@@ -415,8 +579,12 @@ export function createRuntime(onStdout: (chunk: string) => void) {
   }
   function unary(op: string, a: any, hint?: string): any {
     if (op === '!') return !a;
-    if (op === '++') return binary('+', a, 1, hint, 'Int');
-    if (op === '--') return binary('-', a, 1, hint, 'Int');
+    if (op === '++' || op === '--') {
+      const next = binary(op === '++' ? '+' : '-', a, 1, hint, 'Int');
+      if (hint === 'Byte') return K.toByte(next);
+      if (hint === 'Short') return K.toShort(next);
+      return next;
+    }
     if (isLong(a)) {
       if (op === '-') return a.negate();
       if (op === '+') return a;
@@ -429,13 +597,13 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     return fail('unary operator', op);
   }
 
-  function call(name: string, args: Args = [], typeArgs?: string[]): any {
+  function call(name: string, args: Args = [], typeArgs?: string[], argTypes?: string[]): any {
     safeName(name);
-    if (/^(kotlin\.(collections\.|sequences\.|text\.|ranges\.|comparisons\.)?|java\.util\.)/.test(name)) name = name.replace(/^(kotlin\.(collections\.|sequences\.|text\.|ranges\.|comparisons\.)?|java\.util\.)/, '');
+    if (/^(kotlin\.(collections\.|sequences\.|text\.|ranges\.|comparisons\.|math\.)?|java\.util\.)/.test(name)) name = name.replace(/^(kotlin\.(collections\.|sequences\.|text\.|ranges\.|comparisons\.|math\.)?|java\.util\.)/, '');
     const [a, b] = args;
     if (classes.has(name)) return new (classes.get(name)!.ctor)(...args);
     if (own(factories, name)) return tagged(invoke(C, factories[name], args), typeArgs);
-    if (staticNames.has(name)) return staticNames.get(name);
+    if (name !== 'String' && staticNames.has(name)) return staticNames.get(name);
     if (name.includes('.')) {
       const [owner, key, extra] = name.split('.');
       if (!extra && staticNames.has(owner)) return get(staticNames.get(owner), key);
@@ -452,8 +620,16 @@ export function createRuntime(onStdout: (chunk: string) => void) {
         }
         return str(a);
       }
-      case 'print': onStdout(str(a)); return;
-      case 'println': onStdout((args.length ? str(a) : '') + '\n'); return;
+      case 'print': onStdout(str(a, argTypes?.[0])); return unit;
+      case 'println': onStdout((args.length ? str(a, argTypes?.[0]) : '') + '\n'); return unit;
+      case 'run': return a();
+      case 'with': return b(a);
+      case 'Throwable': case 'Error': case 'Exception': case 'RuntimeException':
+      case 'IllegalArgumentException': case 'IllegalStateException': case 'UnsupportedOperationException':
+      case 'IndexOutOfBoundsException': case 'NoSuchElementException': case 'NullPointerException':
+      case 'ArithmeticException': case 'ClassCastException': case 'AssertionError':
+      case 'NumberFormatException': case 'NotImplementedError':
+        return makeThrowable(name, a, b);
       case 'Pair': case 'to': return new K.kotlin.Pair(a, b);
       case 'Triple': return new K.kotlin.Triple(a, b, args[2]);
       case 'emptyList': return tagged(C.emptyList_287e2$(), typeArgs);
@@ -519,43 +695,129 @@ export function createRuntime(onStdout: (chunk: string) => void) {
         const source = args.find(v => v != null && typeof v !== 'number' && v !== cmp);
         const compare = cmp === undefined ? (x: any, y: any) => K.compareTo(x, y) : typeof cmp === 'function' ? cmp : (x: any, y: any) => cmp.compare(x, y);
         const initial = source === undefined ? undefined : iterate(source);
-        if (name === 'PriorityQueue') return new PriorityQueue(initial ?? args.find(v => typeof v === 'number'), compare);
+        if (name === 'PriorityQueue') return new PriorityQueue(initial ?? args.find(v => typeof v === 'number'), compare, equals);
         if (name === 'TreeSet') return new TreeSet(initial, compare);
         const entries = initial && (function* () {
           for (const item of initial) yield item instanceof K.kotlin.Pair ? { key: item.first, value: item.second } : item;
         })();
-        return new TreeMap(entries, compare);
+        return new TreeMap(entries, compare, equals);
       }
-      case 'require': case 'check': case 'assert': if (!a) throw new Error(typeof b === 'function' ? str(b()) : b ?? `${name} failed`); return;
-      case 'requireNotNull': case 'checkNotNull': if (a == null) throw new Error(typeof b === 'function' ? str(b()) : b ?? 'Required value was null'); return a;
-      case 'error': case 'TODO': throw new Error(a ?? 'Not yet implemented');
-      case 'minOf': case 'maxOf': return C.reduce_lrrcxv$(C.asIterable_us0mfu$(args), (x: any, y: any) => (K.compareTo(x, y) < 0) === (name === 'minOf') ? x : y);
-      case 'abs': return isLong(a) ? a.isNegative() ? a.negate() : a : Math.abs(a);
-      case 'sqrt': return Math.sqrt(a);
-      case 'repeat': checkSize(a); C.forEach_i7id1t$(new G.IntRange(0, a - 1), b); return;
+      case 'require':
+        if (!a) throw makeThrowable('IllegalArgumentException', typeof b === 'function' ? b() : b ?? 'Failed requirement.');
+        return unit;
+      case 'check':
+        if (!a) throw makeThrowable('IllegalStateException', typeof b === 'function' ? b() : b ?? 'Check failed.');
+        return unit;
+      case 'assert':
+        if (!a) throw makeThrowable('AssertionError', typeof b === 'function' ? b() : b ?? 'Assertion failed');
+        return unit;
+      case 'requireNotNull':
+        if (a == null) throw makeThrowable('IllegalArgumentException', typeof b === 'function' ? b() : b ?? 'Required value was null.');
+        return a;
+      case 'checkNotNull':
+        if (a == null) throw makeThrowable('IllegalStateException', typeof b === 'function' ? b() : b ?? 'Required value was null.');
+        return a;
+      case 'error': throw makeThrowable('IllegalStateException', a ?? 'Illegal state');
+      case 'TODO': throw makeThrowable('NotImplementedError', a === undefined ? 'An operation is not implemented.' : `An operation is not implemented: ${str(a)}`);
+      case 'minOf': case 'maxOf': {
+        const isMin = name === 'minOf';
+        return C.reduce_lrrcxv$(C.asIterable_us0mfu$(args), (x: any, y: any) => {
+          if (typeof x === 'number' && typeof y === 'number') {
+            if (Number.isNaN(x) || Number.isNaN(y)) return NaN;
+            return isMin ? Math.min(x, y) : Math.max(x, y);
+          }
+          return (K.compareTo(x, y) < 0) === isMin ? x : y;
+        });
+      }
+      case 'abs': case 'Math.abs': {
+        if (isLong(a)) return M.abs_s8cxhz$(a);
+        const t = argTypes?.[0];
+        if (t === 'Float') return Math.fround(Math.abs(a));
+        if (t === 'Double' || (typeof a === 'number' && !Number.isInteger(a))) return Math.abs(a);
+        return M.abs_za3lpa$(a | 0);
+      }
+      case 'min': case 'Math.min': case 'max': case 'Math.max': {
+        const isMax = name.endsWith('max');
+        if (isLong(a) || isLong(b)) return (isMax ? M.max_3pjtqy$ : M.min_3pjtqy$)(asLong(a), asLong(b));
+        if (typeof a === 'number' && typeof b === 'number') {
+          if (Number.isNaN(a) || Number.isNaN(b)) return NaN;
+          const out = isMax ? Math.max(a, b) : Math.min(a, b);
+          return argTypes?.[0] === 'Float' && argTypes?.[1] === 'Float' ? Math.fround(out) : out;
+        }
+        return (K.compareTo(a, b) < 0) !== isMax ? a : b;
+      }
+      case 'Math.round':
+        return argTypes?.[0] === 'Float' ? javaMathRoundFloat(a) : javaMathRoundDouble(a);
+      case 'round': return argTypes?.[0] === 'Float' ? Math.fround(M.round_14dthe$(a)) : M.round_14dthe$(a);
+      case 'sqrt': case 'Math.sqrt': return Math.sqrt(a);
+      case 'floor': case 'Math.floor': return Math.floor(a);
+      case 'ceil': case 'Math.ceil': return Math.ceil(a);
+      case 'Math.pow': return Math.pow(a, b);
+      case 'ln': case 'Math.log': return Math.log(a);
+      case 'log': return M.log_lu1900$(a, b);
+      case 'log2': return Math.log2(a);
+      case 'log10': case 'Math.log10': return Math.log10(a);
+      case 'exp': case 'Math.exp': return Math.exp(a);
+      case 'sin': case 'Math.sin': return Math.sin(a);
+      case 'cos': case 'Math.cos': return Math.cos(a);
+      case 'tan': case 'Math.tan': return Math.tan(a);
+      case 'asin': case 'Math.asin': return Math.asin(a);
+      case 'acos': case 'Math.acos': return Math.acos(a);
+      case 'atan': case 'Math.atan': return Math.atan(a);
+      case 'atan2': case 'Math.atan2': return Math.atan2(a, b);
+      case 'hypot': case 'Math.hypot': return Math.hypot(a, b);
+      case 'truncate': return Math.trunc(a);
+      case 'sign': return isLong(a) ? M.get_sign_mts6qi$(a) : argTypes?.[0] === 'Int' ? M.get_sign_s8ev3n$(a | 0) : Math.sign(a);
+      case 'repeat': checkSize(a); C.forEach_i7id1t$(new G.IntRange(0, a - 1), b); return unit;
       default: return fail('global', name);
     }
   }
   function checkSize(n: number) { if (!Number.isInteger(n) || n < 0 || n > 2147483647) throw new Error(`Invalid Kotlin size: ${n}`); }
   function markComparator(v: any) { comparators.add(v); return v; }
 
-  function method(value: any, name: string, args: Args = []): any {
+  function method(value: any, name: string, args: Args = [], recvType?: string): any {
     safeName(name);
-    if (name === 'toString') return str(value);
+    if (name === 'toString') {
+      if (args.length === 1 && (typeof value === 'number' || isLong(value))) {
+        return isLong(value) ? T.toString_if0zpk$(value, args[0]) : T.toString_dqglrj$(value | 0, args[0]);
+      }
+      return str(value);
+    }
     if (name === 'equals') return equals(value, args[0]);
     if (name === 'hashCode') return hashCode(value);
     if (name === 'isNullOrEmpty') return value == null || method(value, 'isEmpty', []);
     if (name === 'isNullOrBlank') return value == null || method(value, 'isBlank', []);
+    if (name === 'orEmpty') {
+      if (value != null) return value;
+      const base = nonNullName(recvType ?? '');
+      if (base === 'String' || base === 'CharSequence') return '';
+      if (['Map', 'MutableMap', 'HashMap', 'LinkedHashMap', 'TreeMap', 'SortedMap'].includes(base)) return C.emptyMap_q3lmfv$();
+      if (['Set', 'MutableSet', 'HashSet', 'LinkedHashSet', 'TreeSet'].includes(base)) return C.emptySet_287e2$();
+      return C.emptyList_287e2$();
+    }
     nonNull(value);
     const info = registered(value);
     if (info?.methods.has(name)) return info.methods.get(name)!.apply(value, args);
+    if (info?.fields.has(name) && typeof value[name] === 'function') return value[name](...args);
+    if (info?.getters.has(name)) { const fn = info.getters.get(name)!.get?.call(value); if (typeof fn === 'function') return fn(...args); }
+    if ((info || (typeof value === 'function' && registeredCtors.has(value))) && own(value, name) && typeof value[name] === 'function') {
+      return value[name](...args);
+    }
     const [a, b] = args;
     if (name === 'let' || name === 'run') return a(value);
     if (name === 'also' || name === 'apply') { a(value); return value; }
     if (name === 'takeIf') return a(value) ? value : null;
     if (name === 'takeUnless') return a(value) ? null : value;
     if (name === 'to') return new K.kotlin.Pair(value, a);
-    if (name === 'compareTo') return K.compareTo(value, a);
+    if (name === 'compareTo') {
+      if (isLong(value) && typeof a === 'number' && !Number.isInteger(a)) {
+        return Number.isNaN(a) ? -1 : compareLongAndDouble(value, a);
+      }
+      if (typeof value === 'number' && isLong(a) && !Number.isInteger(value)) {
+        return Number.isNaN(value) ? 1 : -compareLongAndDouble(a, value);
+      }
+      return K.compareTo(value, a);
+    }
     if (object(value) && comparators.has(value)) {
       if (name === 'compare') return value.compare(a, b);
       if (name === 'reversed') return markComparator(P.reversed_2avth4$(value));
@@ -574,10 +836,10 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       if (name === 'copy') return value instanceof K.kotlin.Pair ? value.copy_xwzc9p$(...args) : value.copy_1llc0w$(...args);
       if (name === 'toList') return C.listOf_i5x0yv$(value instanceof K.kotlin.Pair ? [value.first, value.second] : [value.first, value.second, value.third]);
     }
-    if (type(value, C.Map.Entry)) {
+    if (type(value, C.Map.Entry) || (object(value) && javaEntries.has(value))) {
       if (name === 'component1') return value.key;
       if (name === 'component2') return value.value;
-      if (name === 'setValue') return member(value, 'setValue_11rc$', args);
+      if (name === 'setValue' && type(value, C.Map.Entry)) return member(value, 'setValue_11rc$', args);
     }
     if (type(value, C.IndexedValue) && (name === 'component1' || name === 'component2')) return name === 'component1' ? value.index : value.value;
     if (object(value) && destructured.has(value) && (/^component(?:[1-9]|10)$/.test(name) || name === 'toList')) return value[name]();
@@ -593,22 +855,25 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       if (name === 'appendLine') { if (args.length) method(value, 'append', args); value.append_s8itvh$(10); return value; }
       if (['clear', 'reverse', 'capacity'].includes(name)) return value[name]();
       if (name === 'get') return K.toBoxedChar(value.charCodeAt(arrayIndex(value, a)));
-      if (name === 'set') return value.set_6t1mh3$(a, code(b));
+      if (name === 'set' || name === 'setCharAt') { value.set_6t1mh3$(arrayIndex(value, a), code(b)); return unit; }
+      if (name === 'deleteCharAt' || name === 'deleteAt') { value.deleteAt_za3lpa$(a); return value; }
+      if (name === 'deleteRange') { value.deleteRange_vux9f0$(a, b); return value; }
+      if (name === 'insert') return K.isChar(b) ? value.insert_6t1mh3$(a, code(b)) : value.insert_vqvrqt$(a, str(b));
       if (name === 'substring') return b === undefined ? value.substring_za3lpa$(a) : value.substring_vux9f0$(a, b);
       if (name === 'setLength') return value.setLength_za3lpa$(a);
     }
     if (K.isChar(value)) {
-      const table: Dispatch = { isLetterOrDigit: 'isLetterOrDigit_myv2d0$', isLetter: 'isLetter_myv2d0$', isDigit: 'isDigit_myv2d0$', isWhitespace: 'isWhitespace_myv2d0$' };
+      const table: Dispatch = { isLetterOrDigit: 'isLetterOrDigit_myv2d0$', isLetter: 'isLetter_myv2d0$', isDigit: 'isDigit_myv2d0$', isWhitespace: 'isWhitespace_myv2d0$', isUpperCase: 'isUpperCase_myv2d0$', isLowerCase: 'isLowerCase_myv2d0$' };
       if (own(table, name)) return invoke(T, table[name], code(value));
       // These Kotlin intrinsics are inline-only (not public helper exports).
-      if (name === 'lowercaseChar') return char(str(value).toLowerCase().charAt(0));
-      if (name === 'uppercaseChar') return K.toBoxedChar(T.uppercaseChar_myv2d0$(code(value)));
+      if (name === 'lowercaseChar' || name === 'toLowerCase') return char(str(value).toLowerCase().charAt(0));
+      if (name === 'uppercaseChar' || name === 'toUpperCase') return K.toBoxedChar(T.uppercaseChar_myv2d0$(code(value)));
       if (name === 'lowercase') return str(value).toLowerCase();
       if (name === 'uppercase') return str(value).toUpperCase();
       if (name === 'toInt') return code(value);
       if (name === 'digitToInt' || name === 'digitToIntOrNull') return invoke(T, `${name}_${a === undefined ? 'myv2d0$' : 'a5dju6$'}`, code(value), ...args);
       if (name === 'plus' || name === 'minus') return binary(name === 'plus' ? '+' : '-', value, a);
-      if (name === 'inc' || name === 'dec') return unary(name === 'inc' ? '++' : '--', value);
+      if (name === 'inc' || name === 'dec') return unary(name === 'inc' ? '++' : '--', value, recvType);
     }
     if (typeof value === 'number' || isLong(value)) {
       if (name === 'toLong') return asLong(value);
@@ -618,13 +883,47 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       if (name === 'toByte') return K.toByte(isLong(value) ? value.toInt() : K.numberToInt(value));
       if (name === 'toShort') return K.toShort(isLong(value) ? value.toInt() : K.numberToInt(value));
       if (name === 'toChar') return K.toBoxedChar(K.toChar(isLong(value) ? value.toInt() : value));
-      const ops: Dispatch = { plus: '+', minus: '-', times: '*', div: '/', rem: '%', mod: '%', and: 'and', or: 'or', xor: 'xor', shl: 'shl', shr: 'shr', ushr: 'ushr', rangeTo: '..', rangeUntil: '..<', until: 'until', downTo: 'downTo' };
+      if (name === 'mod') {
+        const floating = /^(Double|Float)\??$/.test(recvType ?? '') || (typeof value === 'number' && !Number.isInteger(value)) || (typeof a === 'number' && !Number.isInteger(a));
+        if (!floating && (isLong(value) || isLong(a))) {
+          const x = BigInt(asLong(value).toString()), y = BigInt(asLong(a).toString());
+          if (y === 0n) throw makeThrowable('ArithmeticException', '/ by zero');
+          let r = x % y;
+          if (r !== 0n && (r < 0n) !== (y < 0n)) r += y;
+          return isLong(a) ? fromBigInt64(r) : Number(r) | 0;
+        }
+        if (floating) {
+          const lhs = isLong(value) ? value.toNumber() : value;
+          const rhs = isLong(a) ? a.toNumber() : a;
+          const r = lhs % rhs;
+          if (Number.isNaN(r)) return NaN;
+          const res = (r !== 0 && ((r < 0) !== (rhs < 0))) ? r + rhs : r;
+          return recvType === 'Float' ? Math.fround(res) : res;
+        }
+        const lhs = value | 0, rhs = a | 0;
+        if (rhs === 0) throw makeThrowable('ArithmeticException', '/ by zero');
+        const r = lhs % rhs;
+        return ((r !== 0 && ((r < 0) !== (rhs < 0))) ? r + rhs : r) | 0;
+      }
+      if (name === 'pow') return Math.pow(isLong(value) ? value.toNumber() : value, isLong(a) ? a.toNumber() : a);
+      if (name === 'roundToInt') return M.roundToInt_yrwdxr$(value);
+      if (name === 'roundToLong') return M.roundToLong_yrwdxr$(value);
+      const ops: Dispatch = { plus: '+', minus: '-', times: '*', div: '/', rem: '%', and: 'and', or: 'or', xor: 'xor', shl: 'shl', shr: 'shr', ushr: 'ushr', rangeTo: '..', rangeUntil: '..<', until: 'until', downTo: 'downTo' };
       if (own(ops, name)) return binary(ops[name], value, a);
       if (name === 'inv') return unary('inv', value);
-      if (name === 'inc' || name === 'dec') return unary(name === 'inc' ? '++' : '--', value);
+      if (name === 'inc' || name === 'dec') return unary(name === 'inc' ? '++' : '--', value, recvType);
       if (name === 'coerceAtLeast') return K.compareTo(value, a) < 0 ? a : value;
       if (name === 'coerceAtMost') return K.compareTo(value, a) > 0 ? a : value;
-      if (name === 'coerceIn') { if (a != null && b != null && K.compareTo(a, b) > 0) throw new Error('Empty coercion range'); return a != null && K.compareTo(value, a) < 0 ? a : b != null && K.compareTo(value, b) > 0 ? b : value; }
+      if (name === 'coerceIn') {
+        let lo = a, hi = b;
+        if (args.length === 1 && isProgression(a)) {
+          if (a.isEmpty()) throw makeThrowable('IllegalArgumentException', `Cannot coerce value to an empty range: ${str(a)}.`);
+          lo = a.first;
+          hi = a.last;
+        }
+        if (lo != null && hi != null && K.compareTo(lo, hi) > 0) throw makeThrowable('IllegalArgumentException', `Cannot coerce value to an empty range: maximum ${str(hi)} is less than minimum ${str(lo)}.`);
+        return lo != null && K.compareTo(value, lo) < 0 ? lo : hi != null && K.compareTo(value, hi) > 0 ? hi : value;
+      }
     }
     if (typeof value === 'string') {
       if (name === 'reversed') return invoke(T, 'reversed_gw00vp$', value).toString();
@@ -643,10 +942,15 @@ export function createRuntime(onStdout: (chunk: string) => void) {
         return value.substring(a, end);
       }
       if (name === 'trim') return a === undefined ? T.trim_gw00vp$(value).toString() : typeof a === 'function' ? T.trim_ouje1d$(value, (n: number) => a(K.toBoxedChar(n))) : T.trim_wqw3xr$(value, args.map(code));
+      if (name === 'trimStart') return a === undefined ? T.trimStart_gw00vp$(value).toString() : typeof a === 'function' ? T.trimStart_ouje1d$(value, (n: number) => a(K.toBoxedChar(n))) : T.trimStart_wqw3xr$(value, args.map(code));
+      if (name === 'trimEnd') return a === undefined ? T.trimEnd_gw00vp$(value).toString() : typeof a === 'function' ? T.trimEnd_ouje1d$(value, (n: number) => a(K.toBoxedChar(n))) : T.trimEnd_wqw3xr$(value, args.map(code));
       if (name === 'contains') return a instanceof T.Regex ? a.containsMatchIn_6bul2c$(value) : invoke(T, K.isChar(a) ? 'contains_sgbm27$' : 'contains_li3zpu$', value, K.isChar(a) ? code(a) : a, b);
+      if (name === 'matches') return a instanceof T.Regex ? a.matches_6bul2c$(value) : fail('method', name);
       if (name === 'startsWith' || name === 'endsWith') return invoke(T, `${name}_${K.isChar(a) ? 'sgbm27$' : 'li3zpu$'}`, value, K.isChar(a) ? code(a) : a, b);
       if (name === 'indexOf' || name === 'lastIndexOf') return invoke(T, `${name}_${K.isChar(a) ? '8eortd$' : 'l5u8uk$'}`, value, K.isChar(a) ? code(a) : a, b, args[2]);
       if (name === 'replace') return a instanceof T.Regex ? method(a, 'replace', [value, b]) : invoke(T, K.isChar(a) ? 'replace_r2fvfm$' : 'replace_680rmw$', value, K.isChar(a) ? code(a) : a, K.isChar(b) ? code(b) : b, args[2]);
+      if (name === 'replaceFirst') return a instanceof T.Regex ? method(a, 'replaceFirst', [value, b]) : invoke(T, K.isChar(a) ? 'replaceFirst_r2fvfm$' : 'replaceFirst_680rmw$', value, K.isChar(a) ? code(a) : a, K.isChar(b) ? code(b) : b, args[2]);
+      if (name === 'removeSurrounding') return b === undefined ? T.removeSurrounding_gsj5wt$(value, a) : T.removeSurrounding_xhcipd$(value, a, b);
       if (name === 'split') {
         if (a instanceof T.Regex) return a.split_905azu$(value, b);
         const delimiters = isArray(a) ? Array.from(a) : args.filter(v => typeof v === 'string' || K.isChar(v));
@@ -662,7 +966,12 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (isMap(value)) {
       // The published getOrDefault and remove(key,value) members are stubs.
       if (name === 'getOrDefault') return C.getOrElseNullable_e54js$(value, a, () => b);
+      if (name === 'getOrElse') return C.getOrElseNullable_e54js$(value, a, b);
       if (name === 'getValue') return C.getOrImplicitDefault_t9ocha$(value, a);
+      if (name === 'mapValues') return C.mapValues_8169ik$(value, a);
+      if (name === 'mapKeys') return C.mapKeys_8169ik$(value, a);
+      if (name === 'toMap') return C.toMap_abgq59$(value);
+      if (name === 'toMutableMap') return C.toMutableMap_abgq59$(value);
       if (own(mapMembers, name)) return member(value, mapMembers[name], args);
       if (name === 'remove') {
         if (args.length < 2) return value.remove_11rb$(a);
@@ -683,6 +992,7 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (isCollection(value)) {
       if (name === 'add') return member(value, args.length > 1 ? 'add_wxm5ur$' : 'add_11rb$', args);
       if (name === 'addAll') return member(value, args.length > 1 ? 'addAll_u57x28$' : 'addAll_brywnq$', args.length > 1 ? [a, C.toList_7wnvza$(kotlinIterable(b))] : [C.toList_7wnvza$(kotlinIterable(a))]);
+      if (name === 'removeAll' && typeof a === 'function') return isList(value) ? C.removeAll_qafx1e$(value, a) : C.removeAll_uhyeqt$(value, a);
       if (own(collectionMembers, name) && typeof a !== 'function') return member(value, collectionMembers[name], ['containsAll', 'removeAll', 'retainAll'].includes(name) ? [C.toList_7wnvza$(kotlinIterable(a))] : args);
     }
     if (value instanceof C.ArrayDeque) {
@@ -690,12 +1000,37 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       if (name === 'addFirst' || name === 'addLast') return value[`${name}_11rb$`](a);
     }
     if (isJava(value)) {
-      const names = value instanceof TreeMap ? ['get', 'put', 'set', 'remove', 'containsKey', 'containsValue', 'getOrDefault', 'computeIfAbsent', 'getOrPut', 'clear', 'isEmpty', 'firstKey', 'lastKey', 'floorKey', 'ceilingKey', 'lowerKey', 'higherKey', 'firstEntry', 'lastEntry', 'pollFirstEntry', 'pollLastEntry', 'subMap', 'headMap', 'tailMap'] : value instanceof TreeSet ? ['add', 'remove', 'contains', 'clear', 'isEmpty', 'first', 'last', 'floor', 'ceiling', 'lower', 'higher', 'pollFirst', 'pollLast', 'subSet', 'headSet', 'tailSet'] : ['add', 'offer', 'poll', 'peek', 'remove', 'element', 'contains', 'clear', 'isEmpty'];
-      if (names.includes(name)) return member(value, name, args);
+      const names = value instanceof TreeMap ? ['get', 'put', 'set', 'remove', 'containsKey', 'containsValue', 'getOrDefault', 'computeIfAbsent', 'getOrPut', 'clear', 'isEmpty', 'firstKey', 'lastKey', 'floorKey', 'ceilingKey', 'lowerKey', 'higherKey', 'firstEntry', 'lastEntry', 'floorEntry', 'ceilingEntry', 'lowerEntry', 'higherEntry', 'pollFirstEntry', 'pollLastEntry', 'subMap', 'headMap', 'tailMap'] : value instanceof TreeSet ? ['add', 'remove', 'contains', 'clear', 'isEmpty', 'first', 'last', 'floor', 'ceiling', 'lower', 'higher', 'pollFirst', 'pollLast', 'subSet', 'headSet', 'tailSet'] : ['add', 'offer', 'poll', 'peek', 'remove', 'element', 'contains', 'clear', 'isEmpty'];
+      if (names.includes(name)) {
+        const out = member(value, name, args);
+        if (value instanceof TreeMap && name.endsWith('Entry') && out != null && object(out)) javaEntries.add(out);
+        return out;
+      }
     }
     if (isProgression(value)) {
       if (name === 'step') return value instanceof G.LongProgression ? G.step_9rx6pe$(value, asLong(a)) : value instanceof G.CharProgression ? G.step_kf5xo7$(value, a) : G.step_xsgg7u$(value, a);
       if (name === 'isEmpty') return value.isEmpty();
+      if (name === 'contains') {
+        if (value.isEmpty()) return false;
+        if (value instanceof G.LongProgression) {
+          if (!isLong(a) && !(typeof a === 'number' && Number.isInteger(a))) return false;
+          const v = asLong(a), s = value.step;
+          const inBounds = s.compare(K.Long.ZERO) >= 0 ? value.first.compare(v) <= 0 && v.compare(value.last) <= 0 : value.last.compare(v) <= 0 && v.compare(value.first) <= 0;
+          if (!inBounds) return false;
+          if (value instanceof G.LongRange) return true;
+          return (BigInt(v.toString()) - BigInt(value.first.toString())) % BigInt(s.toString()) === 0n;
+        }
+        if (value instanceof G.CharProgression) {
+          if (!K.isChar(a)) return false;
+          const v = code(a), s = value.step;
+          const inBounds = s >= 0 ? v >= value.first && v <= value.last : v <= value.first && v >= value.last;
+          return inBounds && (value instanceof G.CharRange || (v - value.first) % s === 0);
+        }
+        if (typeof a !== 'number' || !Number.isInteger(a)) return false;
+        const s = value.step;
+        const inBounds = s >= 0 ? a >= value.first && a <= value.last : a <= value.first && a >= value.last;
+        return inBounds && (value instanceof G.IntRange || (a - value.first) % s === 0);
+      }
     }
     const eligible = typeof value === 'string' || isArray(value) || isMap(value) || type(value, C.Iterable) || isSeq(value) || isJava(value);
     if (!eligible) return fail('method', name);
@@ -705,6 +1040,50 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     const table = seq ? sequenceHelpers : iterableHelpers;
     if (isArray(value) && name === 'get') return index(value, a);
     if (isArray(value) && name === 'set') return setIndex(value, a, b);
+    if (isArray(value) && name === 'fill') {
+      const from = b ?? 0, to = args[2] ?? value.length;
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > value.length) {
+        throw makeThrowable('IndexOutOfBoundsException', `fromIndex: ${from}, toIndex: ${to}, size: ${value.length}`);
+      }
+      const item = K.isCharArray(value) ? code(a) : a;
+      for (let i = from; i < to; i++) value[i] = item;
+      return unit;
+    }
+    if (isArray(value) && (name === 'copyOf' || name === 'copyOfRange')) {
+      const from = name === 'copyOfRange' ? a : 0;
+      const to = name === 'copyOfRange' ? b : (a ?? value.length);
+      if (name === 'copyOfRange') {
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > value.length) {
+          throw makeThrowable('IndexOutOfBoundsException', `fromIndex: ${from}, toIndex: ${to}, size: ${value.length}`);
+        }
+      } else {
+        checkSize(to);
+      }
+      const len = to - from;
+      const copyCount = Math.min(len, Math.max(0, value.length - from));
+      let out: any;
+      if (K.isIntArray(value)) out = new Int32Array(len);
+      else if (K.isByteArray(value)) out = new Int8Array(len);
+      else if (K.isShortArray(value)) out = new Int16Array(len);
+      else if (K.isFloatArray(value)) out = new Float32Array(len);
+      else if (K.isDoubleArray(value)) out = new Float64Array(len);
+      else if (K.isCharArray(value)) out = K.charArray(len);
+      else if (K.isLongArray(value)) out = K.longArrayF(len, () => K.Long.ZERO);
+      else if (K.isBooleanArray(value)) out = K.booleanArrayF(len, () => false);
+      else out = K.newArray(len, null);
+      for (let i = 0; i < copyCount; i++) out[i] = value[from + i];
+      return out;
+    }
+    if (isArray(value) && name === 'contentEquals') {
+      if (!isArray(a) || value.length !== a.length) return false;
+      for (let i = 0; i < value.length; i++) {
+        const x = K.isCharArray(value) ? K.toBoxedChar(value[i]) : value[i];
+        const y = K.isCharArray(a) ? K.toBoxedChar(a[i]) : a[i];
+        if (!equals(x, y)) return false;
+      }
+      return true;
+    }
+    if (isArray(value) && name === 'contentToString') return dataStr(value);
     if (isArray(value) && (name === 'minOrNull' || name === 'maxOrNull' || name === 'min' || name === 'max')) {
       if (value.length === 0) return null;
       let extreme = value[0];
@@ -717,8 +1096,57 @@ export function createRuntime(onStdout: (chunk: string) => void) {
       return extreme;
     }
     if (name === 'asSequence' && seq) return value;
+    if (name === 'asList') return isArray(value) ? (K.isCharArray(value) ? C.asList_355ntz$(value) : C.asList_us0mfu$(value)) : C.toList_7wnvza$(receiver);
+    if (name === 'toTypedArray') return Array.from(iterate(value));
+    if (name === 'asReversed') return isList(value) ? C.asReversed_2p1efm$(value) : method(value, 'reversed', []);
+    if (name === 'shuffled') return C.shuffled_7wnvza$(receiver);
+    if (name === 'onEach') { C.onEach_w8vc4v$(receiver, a); return value; }
+    if (name === 'onEachIndexed') { let idx = 0; for (const item of iterate(value)) a(idx++, item); return value; }
+    if (name === 'find') return invoke(ns, seq ? 'firstOrNull_euau3h$' : 'firstOrNull_6jwkkr$', receiver, a);
+    if (name === 'findLast') return invoke(ns, seq ? 'lastOrNull_euau3h$' : 'lastOrNull_6jwkkr$', receiver, a);
+    if (name === 'min') return invoke(ns, seq ? 'minOrNull_gtzq52$' : 'minOrNull_exjks8$', receiver);
+    if (name === 'max') return invoke(ns, seq ? 'maxOrNull_gtzq52$' : 'maxOrNull_exjks8$', receiver);
+    if (name === 'minOf' || name === 'maxOf') {
+      const isMin = name === 'minOf';
+      let hasAny = false;
+      let best: any;
+      for (const item of iterate(value)) {
+        const v = a(item);
+        if (!hasAny) { hasAny = true; best = v; }
+        else if (typeof v === 'number' && typeof best === 'number') {
+          if (Number.isNaN(v) || Number.isNaN(best)) best = NaN;
+          else best = isMin ? Math.min(best, v) : Math.max(best, v);
+        } else if ((K.compareTo(v, best) < 0) === isMin) {
+          best = v;
+        }
+      }
+      if (!hasAny) throw makeThrowable('NoSuchElementException', 'Collection is empty.');
+      return best;
+    }
+    if (name === 'average') {
+      let sum = 0, count = 0;
+      for (const item of iterate(value)) {
+        sum += isLong(item) ? item.toNumber() : Number(item);
+        count++;
+      }
+      return count === 0 ? NaN : sum / count;
+    }
+    if (name === 'binarySearch') {
+      const target = isArray(value) ? (K.isCharArray(value) ? C.asList_355ntz$(value) : C.asList_us0mfu$(value)) : isList(value) ? value : C.toList_7wnvza$(receiver);
+      if (args.length === 1 && typeof a === 'function') return C.binarySearch_sr7qim$(target, 0, target.size, a);
+      if (typeof b === 'function' || (object(b) && comparators.has(b))) {
+        return C.binarySearch_vikexg$(target, a, comparator(b), args[2] ?? 0, args[3] ?? target.size);
+      }
+      return C.binarySearch_jhx6be$(target, a, b ?? 0, args[2] ?? target.size);
+    }
+    if (name === 'getOrElse') {
+      if (isArray(value)) return Number.isInteger(a) && a >= 0 && a < value.length ? index(value, a) : b(a);
+      if (isList(value)) return Number.isInteger(a) && a >= 0 && a < value.size ? value.get_za3lpa$(a) : b(a);
+      const list = C.toList_7wnvza$(receiver);
+      return Number.isInteger(a) && a >= 0 && a < list.size ? list.get_za3lpa$(a) : b(a);
+    }
     if (name === 'getOrNull') return seq ? S.elementAtOrNull_wuwhe2$(value, a) : C.elementAtOrNull_ba2ldo$(receiver, a);
-    if (name === 'elementAt') return seq ? S.elementAt_wuwhe2$(value, a) : C.elementAt_ba2ldo$(receiver, a);
+    if (name === 'elementAt' || name === 'elementAtOrNull') return seq ? S[`${name}_wuwhe2$`](value, a) : C[`${name}_ba2ldo$`](receiver, a);
     if (name === 'isEmpty' || name === 'isNotEmpty') { const empty = !receiver.iterator().hasNext(); return name === 'isEmpty' ? empty : !empty; }
     if (name === 'removeFirst' && isList(value)) return value.removeAt_za3lpa$(0);
     if (name === 'removeLast' && isList(value)) return value.removeAt_za3lpa$(value.size - 1);
@@ -739,10 +1167,12 @@ export function createRuntime(onStdout: (chunk: string) => void) {
           /^(Float|Double)$/.test(hint) ? (seq ? 'sum_1bslqu$' : 'sum_l63kqw$') : (seq ? 'sum_j17fkc$' : 'sum_plj8ka$');
         return invoke(ns, key, receiver);
       }
-      // The ABI erases lambda return types. Infer untagged numeric results in a
-      // single official fold (never probe/re-evaluate a selector or sequence).
+      // The ABI erases lambda return types. Use checker's inferred result type when available,
+      // and infer untagged numeric results in a single official fold (never re-evaluate selector).
+      const initKind = name === 'sumOf' && recvType === 'Long' ? 'Long' : name === 'sumOf' && /^(Float|Double)$/.test(recvType ?? '') ? 'Double' : 'Int';
+      const initTotal = initKind === 'Long' ? K.Long.ZERO : 0;
       const result = invoke(ns, seq ? 'fold_azbry2$' : 'fold_l1hrho$', receiver,
-        { total: 0, kind: 'Int' }, (state: { total: any; kind: string }, item: any) => {
+        { total: initTotal, kind: initKind }, (state: { total: any; kind: string }, item: any) => {
           const next = name === 'sumOf' ? a(item) : item;
           const kind = state.kind === 'Double' || (typeof next === 'number' && !Number.isInteger(next)) ? 'Double' : isLong(next) || state.kind === 'Long' ? 'Long' : 'Int';
           return { total: binary('+', state.total, next, kind, kind), kind };
@@ -759,17 +1189,36 @@ export function createRuntime(onStdout: (chunk: string) => void) {
     if (own(table, name)) return invoke(ns, table[name], receiver, ...(name === 'sortedWith' ? [comparator(a)] : args));
     return fail('method', name);
   }
+  function cast(value: any, name: string): any {
+    const nullable = name.endsWith('?');
+    if (value == null) {
+      if (nullable) return null;
+      throw makeThrowable('NullPointerException', `null cannot be cast to non-null type ${name}`);
+    }
+    const base = nonNullName(name);
+    if (!is(value, name)) {
+      throw makeThrowable('ClassCastException', `Cannot cast to ${base}`);
+    }
+    return value;
+  }
+  function nonNullName(name: string): string {
+    return name.replace(/\?$/, '').replace(/<.*>/, '').split('.').pop()!;
+  }
   // Explicit companion constants, represented by inert tokens, never JS classes.
   const constants: Record<string, Record<string, any>> = {
+    Byte: { MIN_VALUE: -128, MAX_VALUE: 127, SIZE_BITS: 8, SIZE_BYTES: 1 },
+    Short: { MIN_VALUE: -32768, MAX_VALUE: 32767, SIZE_BITS: 16, SIZE_BYTES: 2 },
     Int: { MIN_VALUE: -2147483648, MAX_VALUE: 2147483647, SIZE_BITS: 32, SIZE_BYTES: 4 },
     Long: { MIN_VALUE: K.Long.MIN_VALUE, MAX_VALUE: K.Long.MAX_VALUE, SIZE_BITS: 64, SIZE_BYTES: 8 },
     Char: { MIN_VALUE: char('\u0000'), MAX_VALUE: char('\uffff') },
     Double: { NaN: NaN, POSITIVE_INFINITY: Infinity, NEGATIVE_INFINITY: -Infinity, MAX_VALUE: Number.MAX_VALUE, MIN_VALUE: Number.MIN_VALUE },
     Float: { NaN: NaN, POSITIVE_INFINITY: Infinity, NEGATIVE_INFINITY: -Infinity, MAX_VALUE: 3.4028234663852886e38, MIN_VALUE: 1.401298464324817e-45 },
+    Boolean: {},
+    String: {},
     RegexOption: { IGNORE_CASE: T.RegexOption.IGNORE_CASE, MULTILINE: T.RegexOption.MULTILINE },
   };
   for (const [name, props] of Object.entries(constants)) { const token = Object.freeze(Object.create(null)); statics.set(token, props); staticNames.set(name, token); }
-  return { call, method, get, set, index, setIndex, iterate, binary, unary, nonNull, is, str, long, char, equals, hashCode, sequence, registerClass };
+  return { call, method, get, set, index, setIndex, iterate, binary, unary, nonNull, is, cast, str, dataStr, long, char, equals, hashCode, sequence, registerClass, unit };
 }
 
 export type KotlinRuntime = ReturnType<typeof createRuntime>;

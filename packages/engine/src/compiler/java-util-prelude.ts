@@ -72,12 +72,15 @@ function noSuchElement(): never {
 export class PriorityQueue<T> implements Iterable<T> {
   private heap: T[] = [];
   private readonly compareValues: (a: T, b: T) => number;
+  private readonly equalsValues: (a: T, b: T) => boolean;
 
   constructor(
     initial?: Iterable<T> | number | Comparator<T> | null,
     comparator?: Comparator<T> | null,
+    equalsFn: (a: T, b: T) => boolean = Object.is,
   ) {
     this.compareValues = comparison(isComparator<T>(initial) ? initial : comparator);
+    this.equalsValues = equalsFn;
     if (typeof initial === 'number') {
       if (!Number.isInteger(initial) || initial < 1) {
         throw new RangeError('Initial capacity must be a positive integer');
@@ -96,6 +99,15 @@ export class PriorityQueue<T> implements Iterable<T> {
     if (value == null) throw new TypeError('PriorityQueue does not permit null elements');
   }
 
+  private siftUp(index: number): void {
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.compareValues(this.heap[parent], this.heap[index]) <= 0) break;
+      [this.heap[parent], this.heap[index]] = [this.heap[index], this.heap[parent]];
+      index = parent;
+    }
+  }
+
   private siftDown(index: number): void {
     while (index * 2 + 1 < this.heap.length) {
       let child = index * 2 + 1;
@@ -111,14 +123,9 @@ export class PriorityQueue<T> implements Iterable<T> {
   offer(value: T): boolean {
     this.requireElement(value);
     if (this.heap.length === 0) this.compareValues(value, value);
-    let index = this.heap.length;
+    const index = this.heap.length;
     this.heap.push(value);
-    while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      if (this.compareValues(this.heap[parent], this.heap[index]) <= 0) break;
-      [this.heap[parent], this.heap[index]] = [this.heap[index], this.heap[parent]];
-      index = parent;
-    }
+    this.siftUp(index);
     return true;
   }
 
@@ -137,9 +144,37 @@ export class PriorityQueue<T> implements Iterable<T> {
     return first;
   }
 
-  remove(): T {
+  remove(): T;
+  remove(value: T): boolean;
+  remove(value?: T): T | boolean {
+    if (arguments.length === 0) {
+      if (this.isEmpty()) return noSuchElement();
+      return this.poll() as T;
+    }
+    if (value == null) return false;
+    const index = this.heap.findIndex(item => this.equalsValues(item, value));
+    if (index < 0) return false;
+    const last = this.heap.pop()!;
+    if (index < this.heap.length) {
+      this.heap[index] = last;
+      this.siftDown(index);
+      if (this.heap[index] === last) this.siftUp(index);
+    }
+    return true;
+  }
+
+  element(): T {
     if (this.isEmpty()) return noSuchElement();
-    return this.poll() as T;
+    return this.heap[0];
+  }
+
+  contains(value: T): boolean {
+    if (value == null) return false;
+    return this.heap.some(item => this.equalsValues(item, value));
+  }
+
+  clear(): void {
+    this.heap.length = 0;
   }
 
   peek(): T | null {
@@ -162,6 +197,10 @@ export class PriorityQueue<T> implements Iterable<T> {
   iterator(): IterableIterator<T> {
     return this[Symbol.iterator]();
   }
+
+  toString(): string {
+    return `[${this.heap.map(v => String(v)).join(', ')}]`;
+  }
 }
 
 interface Bound<K> {
@@ -179,14 +218,17 @@ type EntryInput<K, V> = MapEntry<K, V> | readonly [K, V];
 export class TreeMap<K, V> implements Iterable<MapEntry<K, V>> {
   private store: { entries: MapEntry<K, V>[] } = { entries: [] };
   private readonly compareValues: (a: K, b: K) => number;
+  private readonly equalsValues: (a: unknown, b: unknown) => boolean;
   private lowerBound?: Bound<K>;
   private upperBound?: Bound<K>;
 
   constructor(
     initial?: Iterable<EntryInput<K, V>> | Comparator<K> | null,
     comparator?: Comparator<K> | null,
+    equalsFn: (a: unknown, b: unknown) => boolean = Object.is,
   ) {
     this.compareValues = comparison(isComparator<K>(initial) ? initial : comparator);
+    this.equalsValues = equalsFn;
     if (initial != null && !isComparator<K>(initial)) {
       for (const entry of initial) {
         if (Array.isArray(entry)) {
@@ -247,6 +289,34 @@ export class TreeMap<K, V> implements Iterable<MapEntry<K, V>> {
 
   containsKey(key: K): boolean {
     return this.indexOf(key) >= 0;
+  }
+
+  containsValue(value: V): boolean {
+    for (const entry of this.entries()) {
+      if (this.equalsValues(entry.value, value)) return true;
+    }
+    return false;
+  }
+
+  getOrDefault(key: K, defaultValue: V): V {
+    const index = this.indexOf(key);
+    return index < 0 ? defaultValue : this.store.entries[index].value;
+  }
+
+  computeIfAbsent(key: K, mappingFunction: (k: K) => V | null): V | null {
+    const existing = this.get(key);
+    if (existing != null) return existing;
+    const next = mappingFunction(key);
+    if (next != null) this.put(key, next);
+    return next == null ? null : next;
+  }
+
+  getOrPut(key: K, defaultValue: () => V): V {
+    const existing = this.get(key);
+    if (existing != null) return existing;
+    const next = defaultValue();
+    this.put(key, next);
+    return next;
   }
 
   has(key: K): boolean {
@@ -401,7 +471,7 @@ export class TreeMap<K, V> implements Iterable<MapEntry<K, V>> {
     if (from && to && this.compareValues(from.key, to.key) > 0) {
       throw new RangeError('Lower endpoint must not follow upper endpoint');
     }
-    const result = new TreeMap<K, V>(this.compareValues);
+    const result = new TreeMap<K, V>(this.compareValues, undefined, this.equalsValues);
     result.store = this.store;
     result.lowerBound = from;
     result.upperBound = to;
@@ -446,6 +516,12 @@ export class TreeMap<K, V> implements Iterable<MapEntry<K, V>> {
 
   iterator(): IterableIterator<MapEntry<K, V>> {
     return this.entries();
+  }
+
+  toString(): string {
+    const parts: string[] = [];
+    for (const entry of this.entries()) parts.push(`${String(entry.key)}=${String(entry.value)}`);
+    return `{${parts.join(', ')}}`;
   }
 }
 
@@ -570,5 +646,11 @@ export class TreeSet<T> implements Iterable<T> {
 
   iterator(): IterableIterator<T> {
     return this.values();
+  }
+
+  toString(): string {
+    const parts: string[] = [];
+    for (const value of this.values()) parts.push(String(value));
+    return `[${parts.join(', ')}]`;
   }
 }

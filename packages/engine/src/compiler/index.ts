@@ -9,7 +9,9 @@ export function compileKotlin(source: string) {
   const analysis = analyzeKotlin(source);
   return {
     ...analysis,
-    javascript: analysis.diagnostics.some(d => d.severity === 'error') ? '' : new CodeGenerator(analysis.expressionTypes).generate(analysis.program),
+    javascript: analysis.diagnostics.some(d => d.severity === 'error')
+      ? ''
+      : new CodeGenerator(analysis.expressionTypes, analysis.implicitMembers, analysis.callParamNames, analysis.whenBranchSubjectTypes).generate(analysis.program),
   };
 }
 
@@ -18,11 +20,25 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
   let compileTimeMs = 0;
   let output = '';
   let diagnostics: ExecutionResult['diagnostics'] = [];
+  let unsupportedFeatures: string[] = [];
   try {
     const compiled = compileKotlin(source);
     diagnostics = compiled.diagnostics;
+    unsupportedFeatures = [...new Set(diagnostics.filter(d => d.kind === 'unsupported' && d.feature).map(d => d.feature!))];
     compileTimeMs = performance.now() - start;
-    if (!compiled.javascript) return { success: false, output, compileTimeMs, runTimeMs: 0, totalTimeMs: compileTimeMs, diagnostics, error: diagnostics[0]?.message ?? 'Compilation failed', runner: 'epik' };
+    if (!compiled.javascript) {
+      return {
+        success: false,
+        output,
+        compileTimeMs,
+        runTimeMs: 0,
+        totalTimeMs: compileTimeMs,
+        diagnostics,
+        ...(unsupportedFeatures.length ? { unsupportedFeatures } : {}),
+        error: diagnostics[0]?.message ?? 'Compilation failed',
+        runner: 'epik',
+      };
+    }
     const runtime = createExecutionRuntime(chunk => {
       if (output.length + chunk.length > 1_000_000) throw new Error('Output limit exceeded (1 MB)');
       output += chunk;
@@ -37,6 +53,16 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
     return { success: true, output, compileTimeMs, runTimeMs: totalTimeMs - compileTimeMs, totalTimeMs, diagnostics, runner: 'epik' };
   } catch (error) {
     const totalTimeMs = performance.now() - start;
-    return { success: false, output, compileTimeMs, runTimeMs: totalTimeMs - compileTimeMs, totalTimeMs, diagnostics, error: error instanceof Error ? error.message : String(error), runner: 'epik' };
+    return {
+      success: false,
+      output,
+      compileTimeMs,
+      runTimeMs: totalTimeMs - compileTimeMs,
+      totalTimeMs,
+      diagnostics,
+      ...(unsupportedFeatures.length ? { unsupportedFeatures } : {}),
+      error: error instanceof Error ? error.message : String(error),
+      runner: 'epik',
+    };
   }
 }

@@ -17,7 +17,9 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "oxlint packages apps scripts",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "conformance:box": "node scripts/conformance/run-codegen-box.mjs",
+    "conformance:diff": "node scripts/conformance/run-differential.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

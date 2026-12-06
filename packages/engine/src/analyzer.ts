@@ -6,6 +6,8 @@ export type {
   Argument,
   Branch,
   CompilerDiagnostic,
+  DiagnosticKind,
+  EnumEntry,
   Node,
   Parameter,
   Program,

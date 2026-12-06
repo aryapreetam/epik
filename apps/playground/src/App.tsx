@@ -21,7 +21,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { normalizeIndentSize, reindentCode, type IndentSize } from '@epik-js/codemirror';
-import { ApiRunner, EpikRunner, RunnerAdapter } from '@epik-js/engine/runner';
+import {
+  ApiRunner,
+  EpikRunner,
+  RunnerAdapter,
+  formatUnsupportedFallbackNotice,
+} from '@epik-js/engine/runner';
 import type { ExecutionResult, FallbackPolicy, RunnerMode } from '@epik-js/engine/runner';
 import EpikWorker from './epik.worker.ts?worker';
 import { CodeEditor } from './components/CodeEditor.tsx';
@@ -508,6 +513,12 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
+                {lastResult?.fallbackUsed && (
+                  <div className="pg-fallback-banner" role="note">
+                    {formatUnsupportedFallbackNotice(lastResult.unsupportedFeatures)}
+                  </div>
+                )}
+
                 {isRunning && (
                   <div className="pg-running-row">
                     <Loader2 size={13} className="pg-spin" />
@@ -540,12 +551,15 @@ export const App: React.FC = () => {
               <div className="pg-problems-content">
                 {lastResult && lastResult.diagnostics.length > 0 ? (
                   lastResult.diagnostics.map((diag, idx) => (
-                    <div key={idx} className="pg-problem-row">
+                    <div key={idx} className={`pg-problem-row ${diag.kind === 'unsupported' ? 'is-unsupported' : ''}`}>
                       <AlertCircle size={14} className="pg-error-icon" />
                       <div>
                         <strong>
                           Line {diag.line}:{diag.col} —{' '}
                         </strong>
+                        {diag.kind === 'unsupported' && (
+                          <span className="pg-problem-tag">Unsupported in Epik Local</span>
+                        )}{' '}
                         <span>{diag.message}</span>
                       </div>
                     </div>

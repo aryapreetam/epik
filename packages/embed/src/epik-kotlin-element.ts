@@ -19,7 +19,12 @@ import {
   reindentCode,
   type IndentSize,
 } from '@epik-js/codemirror';
-import type { ExecutionResult, FallbackPolicy, RunnerMode } from '@epik-js/engine/runner';
+import {
+  formatUnsupportedFallbackNotice,
+  type ExecutionResult,
+  type FallbackPolicy,
+  type RunnerMode,
+} from '@epik-js/engine/runner';
 import { applyEmbedStyles } from './styles.ts';
 import { dedentCode, encodeShareHash } from './utils.ts';
 import { getSharedRunnerAdapter } from './worker-loader.ts';
@@ -55,6 +60,7 @@ if (template) {
           <span class="epik-output-status" data-status="idle">Output</span>
           <span class="epik-output-timing"></span>
         </div>
+        <div class="epik-output-notice" hidden></div>
         <pre class="epik-output-body"></pre>
         <div class="epik-output-error" hidden></div>
       </div>
@@ -94,6 +100,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
   #outputPanel!: HTMLElement;
   #outputStatusEl!: HTMLElement;
   #outputTimingEl!: HTMLElement;
+  #outputNoticeEl!: HTMLElement;
   #outputBodyEl!: HTMLElement;
   #outputErrorEl!: HTMLElement;
   #slotEl!: HTMLSlotElement;
@@ -151,6 +158,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.#outputPanel = this.#shadow.querySelector('.epik-output-panel') as HTMLElement;
     this.#outputStatusEl = this.#shadow.querySelector('.epik-output-status') as HTMLElement;
     this.#outputTimingEl = this.#shadow.querySelector('.epik-output-timing') as HTMLElement;
+    this.#outputNoticeEl = this.#shadow.querySelector('.epik-output-notice') as HTMLElement;
     this.#outputBodyEl = this.#shadow.querySelector('.epik-output-body') as HTMLElement;
     this.#outputErrorEl = this.#shadow.querySelector('.epik-output-error') as HTMLElement;
     this.#slotEl = this.#shadow.querySelector('slot') as HTMLSlotElement;
@@ -310,6 +318,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
   reset(): void {
     this.#setEditorCode(this.#initialCode);
     this.#outputPanel.hidden = true;
+    this.#outputNoticeEl.hidden = true;
+    this.#outputNoticeEl.textContent = '';
     this.#outputBodyEl.textContent = '';
     this.#outputErrorEl.hidden = true;
     this.#outputErrorEl.textContent = '';
@@ -329,6 +339,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.#outputStatusEl.dataset.status = 'running';
     this.#outputStatusEl.textContent = 'Compiling & running…';
     this.#outputTimingEl.textContent = '';
+    this.#outputNoticeEl.hidden = true;
+    this.#outputNoticeEl.textContent = '';
     this.#outputBodyEl.textContent = '';
     this.#outputErrorEl.hidden = true;
     this.#outputErrorEl.textContent = '';
@@ -548,6 +560,14 @@ export class EpikKotlinElement extends BaseHTMLElement {
           ? 'JetBrains API (fallback)'
           : 'JetBrains API'
         : 'Epik Local';
+
+    if (result.fallbackUsed) {
+      this.#outputNoticeEl.hidden = false;
+      this.#outputNoticeEl.textContent = formatUnsupportedFallbackNotice(result.unsupportedFeatures);
+    } else {
+      this.#outputNoticeEl.hidden = true;
+      this.#outputNoticeEl.textContent = '';
+    }
 
     if (result.success) {
       this.#setVisualState('success');

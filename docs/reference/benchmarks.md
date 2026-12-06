@@ -1,17 +1,35 @@
 # Benchmarks & Bundle Sizes
 
-Correctness and build artifacts are verified locally and in CI across unit tests, language benchmarks, and headless Chromium browser tests.
+Correctness and build artifacts are verified in CI (`lint`, `typecheck`, `build:site`, and Vitest unit/contract/benchmark tests) and locally across Playwright Chromium browser tests and `kotlinc` conformance harnesses.
 
 ## Reproducing Checks Locally
 
 ```bash
 pnpm install
-pnpm test        # Vitest: parser, checker, coroutines, java.util prelude, runner pool, 21 benchmarks, codemirror, embed, playground snippets & share codec
-pnpm lint        # Oxlint across packages/, apps/, scripts/
-pnpm typecheck   # TypeScript typecheck across all workspace packages
-pnpm build:site  # Builds packages, embed bundle, Playground app, and MkDocs Material site
-pnpm test:e2e    # Playwright Chromium tests against merged site/ (/epik/ embeds and /epik/playground/)
+pnpm test              # Vitest: parser, checker, stdlib contract, coroutines, java.util prelude, runner pool, 36 benchmarks, codemirror, embed, playground snippets & share codec
+pnpm lint              # Oxlint across packages/, apps/, scripts/
+pnpm typecheck         # TypeScript typecheck across all workspace packages
+pnpm build:site        # Builds packages, embed bundle, Playground app, and MkDocs Material site
+pnpm test:e2e          # Playwright Chromium tests against merged site/ (/epik/ embeds and /epik/playground/)
+pnpm conformance:box   # Runs JetBrains/kotlin@v2.1.20 compiler/testData/codegen/box against @epik-js/engine
+pnpm conformance:diff  # Runs 41 tracked programs (36 benchmarks + 5 playground snippets) against Epik and local kotlinc 2.1.20 JVM; supports -- --dir <path>
 ```
+
+---
+
+## Conformance & `kotlinc` Differential Parity
+
+Epik measures compiler compatibility against two external baselines rather than relying solely on self-authored unit tests:
+
+1. **Upstream `JetBrains/kotlin@v2.1.20` `compiler/testData/codegen/box`** (`pnpm conformance:box`): Sparse-checks out all `9,503` official `.kt` codegen box tests into `.cache/kotlin-codegen-box/`, excludes `4,668` platform-specific, multi-file, reflection, or compiler-internal tests by documented directive rules, and evaluates the remaining `4,835` single-file tests.
+2. **Differential parity against local `kotlinc 2.1.20` JVM** (`pnpm conformance:diff`): Compiles and runs all `41` tracked programs (`36` benchmarks from `packages/engine/src/compiler/benchmarks.ts` and `5` Playground examples from `apps/playground/src/snippets.ts`) on both local `kotlinc-jvm 2.1.20` (with `kotlinx-coroutines-core-jvm 1.7.3`) and `@epik-js/engine`, asserting byte-for-byte stdout equality (supports `-- --dir <path>` for custom `.kt` directories).
+
+| Suite | Evaluated | Pass / Match | Declined | Bad (Wrong Output / Runtime Crash / Compiler Crash) |
+| :--- | ---: | ---: | ---: | ---: |
+| `JetBrains/kotlin@v2.1.20` `codegen/box` (in-scope) | 4,835 | 592 (12.2%) | 4,241 (`2,443` explicit `unsupported`, `1,798` compile-rejected) | 2 (`1` runtime error, `1` wrong output; `0` compiler/worker crashes, `0` timeouts) |
+| Tracked benchmarks & snippets vs. `kotlinc 2.1.20` | 41 | 41 (100.0%) | 0 | 0 |
+
+The `2` remaining `bad` cases in `codegen/box` are both upstream `JS_IR`-ignored `binaryOp` edge tests: one reflects JavaScript's single IEEE-754 `number` representation for `Double == Any` (`eqNullableDoublesToInt.kt`), and the other tests a JVM-only safe-call RHS skip quirk (`eqNullableToPrimitiveWithSideEffects.kt`). Valid Kotlin features outside Epik's local subset are flagged cleanly at compile time with structured `kind: 'unsupported'` diagnostics.
 
 ---
 
@@ -21,11 +39,11 @@ Measured directly on the built outputs in `packages/*/dist`:
 
 | Artifact | Purpose | Raw Size | Gzip Size |
 | :--- | :--- | ---: | ---: |
-| `@epik-js/engine/analyzer` (`analyzer.js` + `checker-*.js`) | Main-thread lexer, parser, and semantic checker (no Kotlin runtime) | 63.1 KB | 16.3 KB |
-| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 10.5 KB | 3.0 KB |
-| `@epik-js/codemirror` (`index.js`, peer CM6 external) | Kotlin mode, AST autocomplete, KDocs, IntelliJ themes, linter | 93.1 KB | 15.7 KB |
-| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 519.6 KB | 154.4 KB |
-| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 1,935.6 KB | 324.5 KB |
+| `@epik-js/engine/analyzer` (`analyzer.js` + `checker-*.js`) | Main-thread lexer, parser, and semantic checker (no Kotlin runtime) | 89.5 KB | 21.8 KB |
+| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 13.8 KB | 4.2 KB |
+| `@epik-js/codemirror` (`index.js`, peer CM6 external) | Kotlin mode, AST autocomplete, KDocs, IntelliJ themes, linter | 96.0 KB | 16.3 KB |
+| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 556.6 KB | 163.9 KB |
+| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 2,028.4 KB | 343.7 KB |
 
 ---
 
@@ -33,9 +51,10 @@ Measured directly on the built outputs in `packages/*/dist`:
 
 | Suite | Count | Coverage |
 | :--- | ---: | :--- |
-| **Algorithms & Data Structures (`Algorithms`)** | 5 | 64-bit adjacent-bit swap (`Long`), `PriorityQueue` with custom `Comparator`, official `ArrayDeque`, `TreeMap`/`TreeSet` navigation, linked nodes & binary trees |
-| **Idiomatic Kotlin & Text (`Stdlib & Text`)** | 10 | Multiline `trimIndent` parsing, `Regex` destructuring, `data class` `HashSet`/`HashMap` contracts, `windowed`/`chunked`/`zipWithNext`, `enum`/`when`, `sealed class` smart casts, 64-bit `Long` wrapping/unsigned shifts, structural `Pair`/`List` hashing, lazy infinite `sequence`, named arguments & char arithmetic |
-| **Coroutines (`Coroutines`)** | 6 | `runBlocking` + `launch`, `suspend` + `async`/`await`, nested `coroutineScope`, `Mutex.withLock`, cold `flow` + `map` + `collect` & `toList` |
+| **Algorithms & Data Structures (`Algorithms`)** | 9 | 64-bit adjacent-bit swap (`Long`), `PriorityQueue` (`Comparator`, `contains`, `remove`, `clear`), official `ArrayDeque` (including `removeFirstOrNull`/`removeLastOrNull`), `TreeMap`/`TreeSet` navigation & range views (`headMap`/`tailMap`/`subMap`/`*Entry`), array `copyOf`/`fill`/`binarySearch`, linked nodes & binary trees |
+| **Idiomatic Kotlin & Text (`Stdlib & Text`)** | 13 | Multiline `trimIndent` parsing, `Regex` destructuring, `data class` `HashSet`/`HashMap` contracts, `windowed` (including `partialWindows`), `chunked`, `zipWithNext`, `enum`/`when`, `sealed class` smart casts, 64-bit `Long` wrapping/unsigned shifts, structural `Pair`/`List` hashing, lazy infinite `sequence`, `StringBuilder` (`deleteCharAt`/`insert`/`setCharAt`), `String` helpers & `orEmpty`, named arguments & char arithmetic |
+| **Semantics & Numeric Parity (`Semantics`)** | 7 | Euclidean `mod` vs `rem` on negative `Int`/`Long`, radix `toString(radix)`/`toInt(radix)`, mixed `Long`/`Double` comparison & IEEE `NaN`, `kotlin.math.*` vs `java.lang.Math.*` (`Math.round` → `Long`, `kotlin.math.round` half-to-even, 64-bit `Math.max`, `Int.MIN_VALUE` `abs` wrap), empty `sumOf { Long }` & `Int + Float`, `Char` predicates, `.absoluteValue` |
+| **Coroutines (`Coroutines`)** | 7 | `runBlocking` + `launch`, `suspend` + `async`/`await`, nested `coroutineScope` sibling cancellation, `Job.cancel()`/`Deferred.cancel()`, `Mutex.withLock` exception unlock, cold `flow` + `map` + `collect` & `toList` |
 
 ---
 

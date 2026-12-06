@@ -1,4 +1,5 @@
 export type DiagnosticSeverity = 'error' | 'warning' | 'info';
+export type DiagnosticKind = 'syntax' | 'type' | 'unsupported' | 'runtime';
 
 export interface Diagnostic {
   line: number;
@@ -7,6 +8,8 @@ export interface Diagnostic {
   endCol?: number;
   message: string;
   severity: DiagnosticSeverity;
+  kind?: DiagnosticKind;
+  feature?: string;
 }
 
 export interface ExecutionResult {
@@ -17,6 +20,7 @@ export interface ExecutionResult {
   runTimeMs: number;
   totalTimeMs: number;
   diagnostics: Diagnostic[];
+  unsupportedFeatures?: string[];
   error?: string;
   runner: 'epik' | 'api';
   fallbackUsed?: boolean;

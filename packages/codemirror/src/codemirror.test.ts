@@ -39,4 +39,17 @@ describe('@epik-js/codemirror', () => {
     expect(normalizeIndentSize('4')).toBe(4);
     expect(normalizeIndentSize('8')).toBe(2);
   });
+
+  it('tags unsupported diagnostics with "Epik Local" and regular errors with "Kotlin"', () => {
+    const source = 'inline fun <reified T> id() {}\nfun bad() { val x: Int = "oops" }';
+    const doc = Text.of(source.split('\n'));
+    const analysis = analyzeKotlin(source);
+    const mapped = analysis.diagnostics.map((diag) => toEditorDiagnostic(doc, diag));
+
+    const unsupportedDiag = mapped.find((d) => d.message.includes('reified'));
+    const typeDiag = mapped.find((d) => d.message.includes('Type mismatch'));
+
+    expect(unsupportedDiag?.source).toBe('Epik Local');
+    expect(typeDiag?.source).toBe('Kotlin');
+  });
 });

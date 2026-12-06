@@ -17,7 +17,13 @@ export interface AnalysisResult {
   symbols: SymbolInfo[];
   expressionTypes: Map<Node, string>;
   program: Program;
+  implicitMembers: Set<Node>;
+  callParamNames: Map<Node, string[]>;
+  whenBranchSubjectTypes?: Map<object, string>;
 }
+
+const ownGet = <T>(record: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 
 type FunctionNode = Extract<Node, { kind: 'function' }>;
 type ClassNode = Extract<Node, { kind: 'class' }>;
@@ -48,6 +54,8 @@ interface Context {
   lambdaReturnType?: string;
   lambdaLabel?: string;
   lambdaReturns?: string[];
+  inExpression?: boolean;
+  inLambda?: boolean;
 }
 const UNKNOWN = 'Unknown';
 const nonNull = (type: string) => type.endsWith('?') ? type.slice(0, -1) : type;
@@ -88,6 +96,14 @@ const generic = (base: string, ...args: string[]) => `${base}<${args.join(',')}>
 const listBases = new Set(['List', 'MutableList', 'ArrayList', 'Collection', 'MutableCollection', 'Iterable', 'Sequence', 'SequenceScope', 'Deferred', 'Set', 'MutableSet', 'HashSet', 'LinkedHashSet', 'ArrayDeque', 'PriorityQueue', 'TreeSet']);
 const mapBases = new Set(['Map', 'MutableMap', 'HashMap', 'LinkedHashMap', 'SortedMap', 'TreeMap']);
 const numbers = new Set(['Byte', 'Short', 'Int', 'Long', 'Float', 'Double', 'Number']);
+const unsupportedStdlibTypes = new Set([
+  'UInt', 'ULong', 'UByte', 'UShort', 'BigInteger', 'BigDecimal', 'BitSet',
+  'AutoCloseable', 'Closeable', 'Iterator', 'MutableIterator', 'ListIterator',
+  'AbstractList', 'AbstractMap', 'AbstractSet', 'Random', 'Duration', 'Result',
+  'KClass', 'Annotation', 'StackOverflowError', 'OutOfMemoryError', 'IOException',
+  'FileNotFoundException', 'SecurityException', 'ConcurrentModificationException',
+  'Thread', 'StringBuffer', 'File', 'Scanner',
+]);
 const primitiveArrays = new Set(['IntArray', 'LongArray', 'DoubleArray', 'FloatArray', 'CharArray', 'BooleanArray', 'ByteArray', 'ShortArray']);
 function elementType(type: string): string {
   const { base, args } = typeParts(type);
@@ -185,7 +201,11 @@ const functions: Record<string, Signature[]> = {
   run: [sig(['()->$R'], '$R')], with: [sig(['$T', '()->$R'], '$R')],
   minOf: [sig(['$T'], '$T', { variadic: true })], maxOf: [sig(['$T'], '$T', { variadic: true })],
   abs: [sig(['$T'], '$T')], min: [sig(['$T', '$T'], '$T')], max: [sig(['$T', '$T'], '$T')],
-  sqrt: [sig(['Double'], 'Double')], floor: [sig(['Double'], 'Double')], ceil: [sig(['Double'], 'Double')], round: [sig(['Double'], 'Double')],
+  sqrt: [sig(['Double'], 'Double')], floor: [sig(['Double'], 'Double')], ceil: [sig(['Double'], 'Double')], round: [sig(['Double'], 'Double'), sig(['Float'], 'Float')],
+  ln: [sig(['Double'], 'Double')], log: [sig(['Double', 'Double'], 'Double')], log2: [sig(['Double'], 'Double')], log10: [sig(['Double'], 'Double')],
+  exp: [sig(['Double'], 'Double')], sin: [sig(['Double'], 'Double')], cos: [sig(['Double'], 'Double')], tan: [sig(['Double'], 'Double')],
+  asin: [sig(['Double'], 'Double')], acos: [sig(['Double'], 'Double')], atan: [sig(['Double'], 'Double')], atan2: [sig(['Double', 'Double'], 'Double')],
+  hypot: [sig(['Double', 'Double'], 'Double')], truncate: [sig(['Double'], 'Double')], sign: [sig(['Double'], 'Double'), sig(['Int'], 'Int'), sig(['Long'], 'Int')],
   Regex: [sig(['String'], 'Regex')], StringBuilder: [sig(['String'], 'StringBuilder', { optional: [0] }), sig(['Int'], 'StringBuilder')],
   String: [sig([], 'String'), sig(['String'], 'String'), sig(['CharArray'], 'String'), sig(['CharArray', 'Int', 'Int'], 'String'), sig(['ByteArray'], 'String'), sig(['StringBuilder'], 'String')],
   Comparator: [sig(['($T,$T)->Int'], 'Comparator<$T>', { generics: ['$T'] })],
@@ -214,8 +234,8 @@ for (const base of ['HashMap', 'LinkedHashMap', 'TreeMap', 'ArrayList', 'HashSet
   const extras = { generics: isMap ? ['$K', '$V'] : ['$T'] };
   functions[base] ??= [sig(['Int'], result, { ...extras, optional: [0] }), sig([isMap ? 'Map<$K,$V>' : 'Collection<$T>'], result, extras)];
 }
-for (const name of ['Exception', 'RuntimeException', 'IllegalArgumentException', 'IllegalStateException', 'UnsupportedOperationException', 'IndexOutOfBoundsException', 'NoSuchElementException', 'NullPointerException', 'ArithmeticException', 'Throwable']) {
-  functions[name] = [sig(['String?'], name, { optional: [0] })];
+for (const name of ['Exception', 'RuntimeException', 'IllegalArgumentException', 'IllegalStateException', 'UnsupportedOperationException', 'IndexOutOfBoundsException', 'NoSuchElementException', 'NullPointerException', 'ArithmeticException', 'ClassCastException', 'AssertionError', 'NumberFormatException', 'NotImplementedError', 'Error', 'Throwable']) {
+  functions[name] = [sig(['String?'], name, { optional: [0] }), sig(['String?', 'Throwable?'], name, { optional: [0, 1] })];
 }
 
 const collectionMethods: Record<string, Signature[]> = {
@@ -253,18 +273,22 @@ const collectionMethods: Record<string, Signature[]> = {
   minByOrNull: [sig(['($E)->$R'], '$E?')], maxByOrNull: [sig(['($E)->$R'], '$E?')],
   minOf: [sig(['($E)->$R'], '$R')], maxOf: [sig(['($E)->$R'], '$R')],
   joinToString: [sig(['String', 'String', 'String', 'Int', 'String', '($E)->CharSequence'], 'String', { names: ['separator', 'prefix', 'postfix', 'limit', 'truncated', 'transform'], optional: [0, 1, 2, 3, 4, 5] })],
-  chunked: [sig(['Int'], 'List<$Collection>')], windowed: [sig(['Int', 'Int', 'Boolean'], 'List<$Collection>', { optional: [1, 2] })],
+  chunked: [sig(['Int'], 'List<$Collection>')], windowed: [sig(['Int', 'Int', 'Boolean'], 'List<$Collection>', { names: ['size', 'step', 'partialWindows'], optional: [1, 2] })],
   plus: [sig(['$E'], 'List<$E>')], minus: [sig(['$E'], 'List<$E>')],
   add: [sig(['$E'], 'Boolean'), sig(['Int', '$E'], 'Unit')], addAll: [sig(['Collection<$E>'], 'Boolean')],
-  set: [sig(['Int', '$E'], '$E')], remove: [sig(['$E'], 'Boolean')], removeAt: [sig(['Int'], '$E')],
+  set: [sig(['Int', '$E'], '$E')], remove: [sig(['$E'], 'Boolean'), sig([], '$E')], removeAt: [sig(['Int'], '$E')],
   removeAll: [sig(['Collection<$E>'], 'Boolean'), sig(['($E)->Boolean'], 'Boolean')], retainAll: [sig(['Collection<$E>'], 'Boolean')],
-  clear: [sig([], 'Unit')], sort: [sig([], 'Unit')], sortDescending: [sig([], 'Unit')], sortBy: [sig(['($E)->$R'], 'Unit')], reverse: [sig([], 'Unit')],
-  fill: [sig(['$E'], 'Unit')], copyOf: [sig(['Int'], '$Self', { optional: [0] })], copyOfRange: [sig(['Int', 'Int'], '$Self')],
-  binarySearch: [sig(['$E'], 'Int')], contentEquals: [sig(['$Self'], 'Boolean')], contentToString: [sig([], 'String')],
+  clear: [sig([], 'Unit')], sort: [sig([], 'Unit')], sortDescending: [sig([], 'Unit')], sortBy: [sig(['($E)->$R'], 'Unit')], sortByDescending: [sig(['($E)->$R'], 'Unit')], sortWith: [sig(['Comparator<$E>'], 'Unit')], reverse: [sig([], 'Unit')],
+  fill: [sig(['$E', 'Int', 'Int'], 'Unit', { optional: [1, 2] })], copyOf: [sig(['Int'], '$Self', { optional: [0] })], copyOfRange: [sig(['Int', 'Int'], '$Self')],
+  binarySearch: [sig(['$E', 'Int', 'Int'], 'Int', { optional: [1, 2] }), sig(['$E', 'Comparator<$E>', 'Int', 'Int'], 'Int', { optional: [2, 3] }), sig(['($E)->Int'], 'Int')], contentEquals: [sig(['$Self'], 'Boolean')], contentToString: [sig([], 'String')],
   addFirst: [sig(['$E'], 'Unit')], addLast: [sig(['$E'], 'Unit')], removeFirst: [sig([], '$E')], removeLast: [sig([], '$E')],
+  removeFirstOrNull: [sig([], '$E?')], removeLastOrNull: [sig([], '$E?')],
   poll: [sig([], '$E?')], peek: [sig([], '$E?')], offer: [sig(['$E'], 'Boolean')], element: [sig([], '$E')],
   floor: [sig(['$E'], '$E?')], ceiling: [sig(['$E'], '$E?')], lower: [sig(['$E'], '$E?')], higher: [sig(['$E'], '$E?')],
   pollFirst: [sig([], '$E?')], pollLast: [sig([], '$E?')],
+  subSet: [sig(['$E', '$E'], 'TreeSet<$E>'), sig(['$E', 'Boolean', '$E', 'Boolean'], 'TreeSet<$E>')],
+  headSet: [sig(['$E', 'Boolean'], 'TreeSet<$E>', { optional: [1] })],
+  tailSet: [sig(['$E', 'Boolean'], 'TreeSet<$E>', { optional: [1] })],
 };
 for (const base of primitiveArrays) collectionMethods[`to${base}`] = [sig([], base)];
 const stringMethods: Record<string, Signature[]> = {
@@ -294,6 +318,10 @@ class Analyzer {
   private readonly declarations = new Map<Node, Binding>();
   private readonly emitted = new Set<string>();
   private readonly supertypes = new Map<string, string>();
+  private readonly implicitMembers = new Set<Node>();
+  private readonly callParamNames = new Map<Node, string[]>();
+  private readonly whenBranchSubjectTypes = new Map<object, string>();
+  private readonly qualNames = new Map<Binding, string>();
   private readonly root: Scope;
   private readonly program: Program;
   constructor(program: Program) {
@@ -303,12 +331,15 @@ class Analyzer {
   }
   run(): AnalysisResult {
     this.statements(this.program.body, this.root, {});
-    return { diagnostics: this.diagnostics, symbols: this.symbols, expressionTypes: this.types, program: this.program };
+    return { diagnostics: this.diagnostics, symbols: this.symbols, expressionTypes: this.types, program: this.program, implicitMembers: this.implicitMembers, callParamNames: this.callParamNames, whenBranchSubjectTypes: this.whenBranchSubjectTypes };
   }
   private scope(parent: Scope | undefined, span: Span): Scope { return { ...span, parent, bindings: new Map(), refinements: new Map() }; }
-  private report(span: Span, message: string) {
+  private report(span: Span, message: string, feature?: string) {
     const key = `${span.start}:${span.end}:${message}`;
-    if (!this.emitted.has(key)) { this.emitted.add(key); this.diagnostics.push(diagnostic(this.program.source, span, message)); }
+    if (!this.emitted.has(key)) {
+      this.emitted.add(key);
+      this.diagnostics.push(diagnostic(this.program.source, span, message, feature ? { kind: 'unsupported', feature } : undefined));
+    }
   }
   private mismatch(span: Span, actual: string, expected?: string) {
     if (expected && !compatible(actual, expected, this.supertypes)) this.report(span, `Type mismatch: inferred type is ${actual} but ${expected} was expected`);
@@ -336,7 +367,7 @@ class Analyzer {
   private signature(params: Parameter[], result: string): Signature {
     return sig(params.map(p => clean(p.type)), result, { names: params.map(p => p.name), optional: params.flatMap((p, i) => p.defaultValue ? [i] : []) });
   }
-  private prepare(nodes: Node[], scope: Scope) {
+  private prepare(nodes: Node[], scope: Scope, ownerName?: string) {
     for (const node of nodes) {
       if (this.declarations.has(node)) continue;
       if (node.kind === 'function') {
@@ -346,23 +377,28 @@ class Analyzer {
         binding.signature = signature;
         this.declarations.set(node, binding);
       } else if (node.kind === 'class') {
+        const qualName = ownerName ? `${ownerName}.${node.name}` : node.name;
         if (node.base) {
           const baseName = node.base.kind === 'call'
             ? (node.base.callee.kind === 'identifier' ? node.base.callee.name : '')
             : (node.base.kind === 'identifier' ? node.base.name : '');
-          if (baseName) this.supertypes.set(node.name, clean(baseName));
+          if (baseName) {
+            const baseBinding = this.lookup(scope, clean(baseName));
+            this.supertypes.set(qualName, baseBinding?.info.kind === 'class' ? baseBinding.info.type : clean(baseName));
+          }
         }
-        const binding = this.add(scope, node.name, node.name, true, 'class', node, node);
-        binding.signature = this.signature(node.params, node.name);
+        const binding = this.add(scope, node.name, qualName, true, 'class', node, node);
+        this.qualNames.set(binding, qualName);
+        if (!node.object) binding.signature = this.signature(node.params, qualName);
         this.declarations.set(node, binding);
         const members = this.scope(scope, node);
-        members.receiver = node.name;
+        members.receiver = qualName;
         binding.members = members;
         for (const param of node.params) this.add(members, param.name, clean(param.type), param.property !== 'var', param.property ? 'variable' : 'parameter', param);
         if (node.data) {
           const copySig: Signature = {
             params: node.params.map(p => clean(p.type)),
-            result: node.name,
+            result: qualName,
             optional: node.params.map((_, idx) => idx),
             names: node.params.map(p => p.name),
           };
@@ -377,18 +413,18 @@ class Analyzer {
         }
         if (node.enumEntries.length > 0) {
           for (const entry of node.enumEntries) {
-            this.add(members, entry, node.name, true, 'variable', node);
+            this.add(members, entry.name, qualName, true, 'variable', node);
           }
         }
-        this.prepare(node.members, members);
+        this.prepare(node.members, members, qualName);
         for (const member of node.members) if (member.kind === 'variable') {
           for (const name of member.names) this.add(members, name, member.declaredType ? clean(member.declaredType) : UNKNOWN, !member.mutable, 'variable', member, member);
         }
       }
     }
   }
-  private statements(nodes: Node[], scope: Scope, ctx: Context, expected?: string): string {
-    this.prepare(nodes, scope);
+  private statements(nodes: Node[], scope: Scope, ctx: Context, expected?: string, ownerName?: string): string {
+    this.prepare(nodes, scope, ownerName);
     let result = 'Unit';
     nodes.forEach((node, i) => {
       if (node.kind !== 'function' && node.kind !== 'class') result = this.infer(node, scope, ctx, i === nodes.length - 1 ? expected : undefined);
@@ -414,7 +450,7 @@ class Analyzer {
     if (node.receiver) scope.receiver = clean(node.receiver);
     const expected = node.returnType ? clean(node.returnType) : node.expressionBody ? undefined : 'Unit';
     this.parameters(node.params, scope, {});
-    const actual = this.infer(node.body, scope, { returnType: expected }, expected);
+    const actual = this.infer(node.body, scope, { returnType: expected, inExpression: node.expressionBody }, expected);
     if (node.expressionBody) {
       this.mismatch(node.body, actual, expected);
       if (!node.returnType) binding.signature!.result = actual;
@@ -430,13 +466,40 @@ class Analyzer {
     binding.state = 'checking';
     const node = binding.declaration as ClassNode, scope = binding.members!;
     this.parameters(node.params, scope, {});
-    if (node.base) this.infer(node.base, scope, {});
-    this.statements(node.members, scope, {});
-    this.types.set(node, node.name);
+    for (const entry of node.enumEntries) {
+      entry.args.forEach((arg, idx) => {
+        const argType = this.infer(arg.value, scope, { inExpression: true }, node.params[idx] ? clean(node.params[idx].type) : undefined);
+        const param = arg.name ? node.params.find(p => p.name === arg.name) : node.params[idx];
+        if (param) this.mismatch(arg.value, argType, clean(param.type));
+      });
+    }
+    if (node.base) {
+      const baseId = node.base.kind === 'call'
+        ? (node.base.callee.kind === 'identifier' ? node.base.callee.name : '')
+        : (node.base.kind === 'identifier' ? node.base.name : '');
+      if (baseId && !this.classBinding(baseId, scope) && this.isKnownType(baseId, scope)) {
+        this.report(node.base, `Inheriting from '${baseId}' is not yet supported in Epik local execution`, 'subclass-builtin');
+      }
+      this.infer(node.base, scope, { inExpression: true });
+    }
+    this.statements(node.members, scope, {}, undefined, this.qualNames.get(binding) ?? node.name);
+    this.types.set(node, this.qualNames.get(binding) ?? node.name);
     binding.state = 'done';
   }
   private classBinding(type: string, scope: Scope): Binding | undefined {
-    const binding = this.lookup(scope, typeParts(type).base);
+    const baseName = typeParts(type).base;
+    let binding: Binding | undefined;
+    if (baseName.includes('.')) {
+      const parts = baseName.split('.');
+      let cur = this.lookup(scope, parts[0]);
+      for (let i = 1; i < parts.length && cur; i++) {
+        if (cur.info.kind === 'class') this.checkClass(cur);
+        cur = cur.members?.bindings.get(parts[i]);
+      }
+      binding = cur;
+    } else {
+      binding = this.lookup(scope, baseName);
+    }
     if (binding?.info.kind !== 'class') return undefined;
     this.checkClass(binding);
     return binding;
@@ -477,8 +540,14 @@ class Analyzer {
       const match = /^to(Int|Long|Double|Float|Short|Byte|Char|Boolean)(OrNull)?$/.exec(name)!;
       signatures = [sig(base === 'String' && ['Int', 'Long', 'Byte', 'Short'].includes(match[1]) ? ['Int'] : [], match[1] + (match[2] ? '?' : ''), { optional: [0] })];
     } else if (numbers.has(base)) {
-      if (['coerceAtLeast', 'coerceAtMost', 'compareTo', 'mod', 'rem', 'and', 'or', 'xor', 'shl', 'shr', 'ushr'].includes(name)) signatures = [sig([name.endsWith('hr') || name === 'shl' ? 'Int' : nonNull(type)], name === 'compareTo' ? 'Int' : nonNull(type))];
-      if (name === 'coerceIn') signatures = [sig([nonNull(type), nonNull(type)], nonNull(type))];
+      if (['coerceAtLeast', 'coerceAtMost', 'compareTo', 'rem', 'and', 'or', 'xor', 'shl', 'shr', 'ushr'].includes(name)) signatures = [sig([name.endsWith('hr') || name === 'shl' ? 'Int' : nonNull(type)], name === 'compareTo' ? 'Int' : nonNull(type))];
+      if (name === 'mod') {
+        const plain = nonNull(type);
+        signatures = plain === 'Double' || plain === 'Float'
+          ? [sig([plain], plain), sig(['Double'], 'Double')]
+          : [sig([plain], plain), sig(['Int'], 'Int'), sig(['Long'], 'Long')];
+      }
+      if (name === 'coerceIn') signatures = [sig([nonNull(type), nonNull(type)], nonNull(type)), sig([`${nonNull(type)}Range`], nonNull(type))];
       if (['inc', 'dec', 'inv', 'absoluteValue'].includes(name)) signatures = [sig([], nonNull(type))];
       if (name === 'pow') signatures = [sig(['Double'], 'Double'), sig(['Int'], 'Double')];
       if (name === 'roundToInt') signatures = [sig([], 'Int')];
@@ -492,8 +561,11 @@ class Analyzer {
       if (['append', 'appendLine'].includes(name)) signatures = [sig(['Any?'], 'StringBuilder', { optional: name === 'appendLine' ? [0] : [] })];
       if (name === 'reverse' || name === 'clear') signatures = [sig([], 'StringBuilder')];
       if (name === 'insert') signatures = [sig(['Int', 'Any?'], 'StringBuilder')];
-      if (name === 'deleteCharAt') signatures = [sig(['Int'], 'StringBuilder')];
+      if (name === 'deleteCharAt' || name === 'deleteAt') signatures = [sig(['Int'], 'StringBuilder')];
+      if (name === 'deleteRange') signatures = [sig(['Int', 'Int'], 'StringBuilder')];
       if (name === 'setCharAt') signatures = [sig(['Int', 'Char'], 'Unit')];
+      if (name === 'substring') signatures = [sig(['Int', 'Int'], 'String', { optional: [1] })];
+      if (name === 'setLength') signatures = [sig(['Int'], 'Unit')];
     } else if (base === 'Regex') {
       if (['matches', 'containsMatchIn'].includes(name)) signatures = [sig(['CharSequence'], 'Boolean')];
       if (name === 'matchEntire') signatures = [sig(['CharSequence'], 'MatchResult?')];
@@ -502,7 +574,7 @@ class Analyzer {
       if (name === 'find') signatures = [sig(['CharSequence', 'Int'], 'MatchResult?', { optional: [1] })];
       if (name === 'findAll') signatures = [sig(['CharSequence', 'Int'], 'Sequence<MatchResult>', { optional: [1] })];
     }
-    if (!signatures && (base === 'String' || base === 'CharSequence')) signatures = stringMethods[name];
+    if (!signatures && (base === 'String' || base === 'CharSequence')) signatures = ownGet(stringMethods, name);
     if (!signatures && mapBases.has(base)) {
       const mapMethods: Record<string, Signature[]> = {
         get: [sig(['$K'], '$V?')], getValue: [sig(['$K'], '$V')], getOrDefault: [sig(['$K', '$V'], '$V')],
@@ -511,14 +583,20 @@ class Analyzer {
         floorKey: [sig(['$K'], '$K?')], ceilingKey: [sig(['$K'], '$K?')],
         lowerKey: [sig(['$K'], '$K?')], higherKey: [sig(['$K'], '$K?')],
         firstKey: [sig([], '$K')], lastKey: [sig([], '$K')],
-        subMap: [sig(['$K', '$K'], 'Map<$K,$V>')],
+        firstEntry: [sig([], 'Entry<$K,$V>?')], lastEntry: [sig([], 'Entry<$K,$V>?')],
+        floorEntry: [sig(['$K'], 'Entry<$K,$V>?')], ceilingEntry: [sig(['$K'], 'Entry<$K,$V>?')],
+        lowerEntry: [sig(['$K'], 'Entry<$K,$V>?')], higherEntry: [sig(['$K'], 'Entry<$K,$V>?')],
+        pollFirstEntry: [sig([], 'Entry<$K,$V>?')], pollLastEntry: [sig([], 'Entry<$K,$V>?')],
+        subMap: [sig(['$K', '$K'], 'TreeMap<$K,$V>'), sig(['$K', 'Boolean', '$K', 'Boolean'], 'TreeMap<$K,$V>')],
+        headMap: [sig(['$K', 'Boolean'], 'TreeMap<$K,$V>', { optional: [1] })],
+        tailMap: [sig(['$K', 'Boolean'], 'TreeMap<$K,$V>', { optional: [1] })],
         put: [sig(['$K', '$V'], '$V?')], set: [sig(['$K', '$V'], 'Unit')], putAll: [sig(['Map<$K,$V>'], 'Unit')],
         containsKey: [sig(['$K'], 'Boolean')], containsValue: [sig(['$V'], 'Boolean')], contains: [sig(['$K'], 'Boolean')],
         remove: [sig(['$K'], '$V?'), sig(['$K', '$V'], 'Boolean')],
         mapValues: [sig(['(Entry<$K,$V>)->$R'], 'Map<$K,$R>')], mapKeys: [sig(['(Entry<$K,$V>)->$R'], 'Map<$R,$V>')],
         toMap: [sig([], 'Map<$K,$V>')], toMutableMap: [sig([], 'MutableMap<$K,$V>')], toList: [sig([], 'List<Pair<$K,$V>>')],
       };
-      signatures = mapMethods[name];
+      signatures = ownGet(mapMethods, name);
     }
     if (!signatures && base === 'Flow') {
       if (name === 'collect') signatures = [sig(['($E)->Unit'], 'Unit')];
@@ -529,7 +607,7 @@ class Analyzer {
     if (!signatures && base === 'FlowCollector' && name === 'emit') {
       signatures = [sig(['$E'], 'Unit')];
     }
-    if (!signatures && (item !== UNKNOWN || listBases.has(base) || mapBases.has(base) || base === 'Array')) signatures = collectionMethods[name];
+    if (!signatures && (item !== UNKNOWN || listBases.has(base) || mapBases.has(base) || base === 'Array')) signatures = ownGet(collectionMethods, name);
     if (!signatures && (base === 'Pair' || base === 'Triple' || base === 'Entry' || base === 'IndexedValue') && /^component[123]$/.test(name)) {
       const index = Number(name.slice(-1)) - 1;
       signatures = [sig([], base === 'IndexedValue' ? index === 0 ? 'Int' : args[0] ?? UNKNOWN : args[index] ?? UNKNOWN)];
@@ -546,6 +624,7 @@ class Analyzer {
     }
     if (!signatures && base === 'Deferred') {
       if (name === 'await') signatures = [sig([], args[0] ?? UNKNOWN)];
+      if (name === 'join' || name === 'cancel') signatures = [sig([], 'Unit')];
     }
     if (!signatures && base === 'Mutex') {
       if (name === 'lock' || name === 'unlock') signatures = [sig([], 'Unit')];
@@ -554,8 +633,9 @@ class Analyzer {
     if (!signatures && (base === 'Math' || base === 'Math.Companion')) {
       if (name === 'abs') signatures = [sig(['$T'], '$T')];
       if (['min', 'max'].includes(name)) signatures = [sig(['$T', '$T'], '$T')];
-      if (['floor', 'ceil', 'round', 'sqrt', 'log', 'exp'].includes(name)) signatures = [sig(['Double'], 'Double')];
-      if (name === 'pow') signatures = [sig(['Double', 'Double'], 'Double')];
+      if (name === 'round') signatures = [sig(['Double'], 'Long'), sig(['Float'], 'Int')];
+      if (['floor', 'ceil', 'sqrt', 'log', 'log10', 'exp', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan'].includes(name)) signatures = [sig(['Double'], 'Double')];
+      if (['pow', 'atan2', 'hypot'].includes(name)) signatures = [sig(['Double', 'Double'], 'Double')];
     }
     return signatures ? { signatures, env } : undefined;
   }
@@ -588,7 +668,7 @@ class Analyzer {
     }
     if (name === 'message' && (base.endsWith('Exception') || base === 'Throwable')) return 'String?';
     const cls = this.classBinding(type, scope)?.declaration as ClassNode | undefined;
-    if (cls?.enumEntries.includes(name)) return cls.name;
+    if (cls?.enumEntries.some(e => e.name === name)) return cls.name;
     return undefined;
   }
   private inferMember(node: Extract<Node, { kind: 'member' }>, scope: Scope, ctx: Context): string {
@@ -616,37 +696,52 @@ class Analyzer {
         this.types.set(node.callee, fnType(binding.signature.params, binding.signature.result));
       } else if (!binding) {
         const receiver = this.receiver(scope);
-        const method = receiver ? this.method(receiver, label) : undefined;
-        if (method) {
+        const memberBind = receiver ? this.memberBinding(receiver, label, scope) : undefined;
+        const memberSig = memberBind?.signature ?? (memberBind ? functionParts(this.bindingType(memberBind)) : undefined);
+        const method = memberSig ? undefined : (receiver ? this.method(receiver, label) : undefined);
+        if (memberBind && memberSig) {
+          this.implicitMembers.add(node.callee);
+          signatures = [sig(memberSig.params, memberSig.result, memberBind.signature ? { names: memberBind.signature.names, optional: memberBind.signature.optional, variadic: memberBind.signature.variadic, generics: memberBind.signature.generics } : {})];
+        } else if (method) {
+          this.implicitMembers.add(node.callee);
           signatures = method.signatures;
           env = method.env;
-        } else if (functions[label]) {
-          signatures = functions[label];
+        } else {
+          if (label === 'readln' || label === 'readLine' || label === 'readlnOrNull') {
+            this.report(node.callee, `'${label}()' (standard input) is not yet supported in Epik local execution`, 'stdin-io');
+          }
+          const builtinFns = ownGet(functions, label);
+          if (builtinFns) signatures = builtinFns;
         }
       }
     } else if (node.callee.kind === 'member') {
       const member = node.callee;
       label = member.name;
-      const type = this.infer(member.object, scope, ctx);
+      const type = this.infer(member.object, scope, { ...ctx, inExpression: true });
       safe = member.safe && type.endsWith('?');
       if (type !== UNKNOWN) {
         const binding = this.memberBinding(type, member.name, scope);
         if (binding?.signature) { this.bindingType(binding); signatures = [binding.signature]; }
+        else if (binding) {
+          const fn = functionParts(this.bindingType(binding));
+          if (fn) signatures = [sig(fn.params, fn.result)];
+        }
         else { const method = this.method(member.safe ? nonNull(type) : type, member.name); signatures = method?.signatures; env = method?.env ?? env; }
         if (['run', 'apply'].includes(member.name)) lambdaReceiver = member.safe ? nonNull(type) : type;
       }
       this.types.set(member, this.inferMember(member, scope, ctx));
     }
     if (!signatures) {
-      const callee = this.infer(node.callee, scope, ctx), parsed = functionParts(callee);
-      if (parsed) signatures = [sig(parsed.params, parsed.result)];
-      else {
-        node.args.forEach(arg => this.infer(arg.value, scope, ctx));
+      const callee = this.infer(node.callee, scope, { ...ctx, inExpression: true }), parsed = functionParts(callee);
+      if (parsed) {
+        signatures = [sig(parsed.params, parsed.result)];
+      } else {
+        node.args.forEach(arg => this.infer(arg.value, scope, { ...ctx, inExpression: true }));
         if (callee !== UNKNOWN) this.report(node.callee, `Expression of type ${callee} cannot be invoked as a function`);
         return UNKNOWN;
       }
     }
-    const rawTypes = node.args.map(arg => arg.value.kind === 'lambda' ? undefined : this.infer(arg.value, scope, ctx));
+    const rawTypes = node.args.map(arg => arg.value.kind === 'lambda' ? undefined : this.infer(arg.value, scope, { ...ctx, inExpression: true }));
     const indexFor = (signature: Signature, index: number): number => {
       const arg = node.args[index];
       if (arg.name) return signature.names?.indexOf(arg.name) ?? -1;
@@ -704,6 +799,7 @@ class Analyzer {
       if (!used.has(i) && !signature.optional?.includes(i) && !signature.variadic) this.report(node.callee, `No value passed for parameter ${signature.names?.[i] ?? i + 1}`);
     });
     const result = substitute(signature.result, env).replace(/Unknown\?/g, UNKNOWN);
+    if (signature.names) this.callParamNames.set(node, signature.names);
     this.types.set(node.callee, fnType(signature.params.map(p => substitute(p, env)), result));
     return safe ? nullable(result) : result;
   }
@@ -714,7 +810,7 @@ class Analyzer {
     if (node.params.length) node.params.forEach((param, i) => this.add(scope, param.name, params[i], true, 'parameter', param));
     else if (target && target.params.length === 1) { params.push(target.params[0]); this.add(scope, 'it', target.params[0], true, 'parameter', { start: node.start, end: node.start + 1 }); }
     const resultExpected = target ? target.result : undefined;
-    const bodyType = this.infer(node.body, scope, { ...ctx, lambdaReturnType: resultExpected, lambdaLabel: label }, resultExpected);
+    const bodyType = this.infer(node.body, scope, { ...ctx, inExpression: false, inLambda: true, lambdaReturnType: resultExpected, lambdaLabel: label }, resultExpected);
     // Kotlin coerces the last expression to Unit for a Unit-returning lambda.
     if (resultExpected !== 'Unit') this.mismatch(this.lastExpression(node.body), bodyType, resultExpected);
     const result = fnType(params, resultExpected === 'Unit' ? 'Unit' : bodyType);
@@ -722,12 +818,30 @@ class Analyzer {
     return result;
   }
   private lastExpression(node: Node): Node { return node.kind === 'block' && node.statements.length ? this.lastExpression(node.statements[node.statements.length - 1]) : node; }
-  private destructured(type: string, index: number, count: number): string {
-    if (count === 1) return type;
+  private destructured(type: string, index: number, count: number, scope: Scope, isDestructured = count > 1, span?: Span): string {
+    if (!isDestructured) return type;
+    if (type === UNKNOWN) return UNKNOWN;
+    const comp = this.memberBinding(type, `component${index + 1}`, scope);
+    if (comp) return functionParts(this.bindingType(comp))?.result ?? UNKNOWN;
     const { base, args } = typeParts(type);
     if (base === 'IndexedValue') return index === 0 ? 'Int' : args[0] ?? UNKNOWN;
-    if (['Entry', 'Pair', 'Triple'].includes(base)) return args[index] ?? UNKNOWN;
-    return elementType(type);
+    if (base === 'Entry' || base === 'Pair' || base === 'Triple') {
+      if (index < args.length && (base !== 'Entry' || index < 2)) return args[index] ?? UNKNOWN;
+    }
+    if (base === 'MatchResult.Destructured') return 'String';
+    if (['List', 'MutableList', 'ArrayList', 'Array', 'IntArray', 'LongArray', 'DoubleArray', 'FloatArray', 'CharArray', 'BooleanArray', 'ByteArray', 'ShortArray'].includes(base)) {
+      if (index < 5) return elementType(type);
+    }
+    if (span) {
+      this.report(span, `Destructuring declaration initializer of type ${type} must have a 'component${index + 1}()' function`);
+    }
+    return UNKNOWN;
+  }
+  private isKnownType(type: string, scope: Scope): boolean {
+    const plain = nonNull(type);
+    const { base } = typeParts(plain);
+    if (['Any', 'Nothing', 'Unit', 'String', 'CharSequence', 'Char', 'Boolean', 'Int', 'Byte', 'Short', 'Double', 'Float', 'Number', 'Long', 'Array', 'IntArray', 'LongArray', 'CharArray', 'BooleanArray', 'ByteArray', 'ShortArray', 'FloatArray', 'DoubleArray', 'Sequence', 'Iterable', 'Collection', 'MutableCollection', 'List', 'MutableList', 'Set', 'MutableSet', 'Map', 'MutableMap', 'ArrayList', 'HashMap', 'HashSet', 'LinkedHashMap', 'LinkedHashSet', 'ArrayDeque', 'Pair', 'Triple', 'Regex', 'RegexOption', 'StringBuilder', 'IntRange', 'LongRange', 'CharRange', 'PriorityQueue', 'TreeMap', 'TreeSet', 'Comparable', 'Entry', 'Map.Entry', 'IndexedValue', 'MatchResult', 'Job', 'Deferred', 'Flow', 'Mutex', 'Throwable', 'Error', 'Exception', 'RuntimeException', 'IllegalArgumentException', 'IllegalStateException', 'UnsupportedOperationException', 'IndexOutOfBoundsException', 'NoSuchElementException', 'NullPointerException', 'ArithmeticException', 'ClassCastException', 'AssertionError', 'NumberFormatException', 'NotImplementedError'].includes(base)) return true;
+    return this.classBinding(base, scope) !== undefined;
   }
   private writable(node: Node, scope: Scope) {
     let binding: Binding | undefined;
@@ -774,27 +888,31 @@ class Analyzer {
         const binding = this.lookup(scope, node.name);
         if (binding) result = this.refined(scope, node.name) ?? this.bindingType(binding);
         else if (node.name === 'this') result = this.receiver(scope) ?? UNKNOWN;
-        else if (functions[node.name]) { const signature = functions[node.name][0]; result = fnType(signature.params, signature.result); }
-        else if (numbers.has(node.name) || ['Char', 'Boolean', 'String'].includes(node.name)) result = `${node.name}.Companion`;
-        else if (node.name === 'Math') result = 'Math.Companion';
         else {
-          const receiver = this.receiver(scope);
-          const property = receiver && this.property(receiver, node.name, scope);
-          const method = receiver && this.method(receiver, node.name);
-          if (property) result = property;
-          else if (method) result = fnType(method.signatures[0].params.map(p => substitute(p, method.env)), substitute(method.signatures[0].result, method.env));
-          else this.report(node, `Unresolved reference: ${node.name}`);
+          const builtinFns = ownGet(functions, node.name);
+          if (builtinFns) { const signature = builtinFns[0]; result = fnType(signature.params, signature.result); }
+          else if (numbers.has(node.name) || ['Char', 'Boolean', 'String'].includes(node.name)) result = `${node.name}.Companion`;
+          else if (node.name === 'Math') result = 'Math.Companion';
+          else {
+            const receiver = this.receiver(scope);
+            const property = receiver && this.property(receiver, node.name, scope);
+            const method = receiver && this.method(receiver, node.name);
+            if (property) { this.implicitMembers.add(node); result = property; }
+            else if (method) { this.implicitMembers.add(node); result = fnType(method.signatures[0].params.map(p => substitute(p, method.env)), substitute(method.signatures[0].result, method.env)); }
+            else this.report(node, `Unresolved reference: ${node.name}`);
+          }
         }
         break;
       }
-      case 'template': node.parts.forEach(part => { if (typeof part !== 'string') this.infer(part, scope, ctx); }); result = 'String'; break;
+      case 'template': node.parts.forEach(part => { if (typeof part !== 'string') this.infer(part, scope, { ...ctx, inExpression: true }); }); result = 'String'; break;
       case 'block': result = this.statements(node.statements, this.scope(scope, node), ctx, expected); break;
       case 'variable': {
         const declared = node.declaredType ? clean(node.declaredType) : undefined;
-        const actual = node.init ? this.infer(node.init, scope, ctx, declared) : UNKNOWN;
+        const actual = node.init ? this.infer(node.init, scope, { ...ctx, inExpression: true }, declared) : UNKNOWN;
         if (node.init) this.mismatch(node.init, actual, declared);
+        const isDestr = !!node.destructured || node.names.length > 1;
         node.names.forEach((name, i) => {
-          const type = declared ?? this.destructured(actual, i, node.names.length);
+          const type = declared ?? this.destructured(actual, i, node.names.length, scope, isDestr, node.init ?? node);
           const existing = scope.bindings.get(name);
           if (existing?.declaration === node) existing.info.type = type;
           else this.add(scope, name, type, !node.mutable, 'variable', node, node);
@@ -814,8 +932,21 @@ class Analyzer {
         break;
       }
       case 'unary': {
-        if (node.op === 'is' || node.op === '!is') { this.types.set(node.operand, node.operand.kind === 'identifier' ? clean(node.operand.name) : UNKNOWN); result = 'Boolean'; break; }
-        const operand = this.infer(node.operand, scope, ctx);
+        if (node.op === 'is' || node.op === '!is') {
+          const type = node.operand.kind === 'identifier' ? clean(node.operand.name) : UNKNOWN;
+          const parts = typeParts(type);
+          if (parts.args.some(a => a !== '*')) {
+            this.report(node.operand, `Cannot check for instance of erased type: ${type}`);
+          } else if (type !== UNKNOWN && !this.isKnownType(type, scope)) {
+            if (unsupportedStdlibTypes.has(parts.base)) {
+              this.report(node.operand, `Type '${type}' is not yet supported in Epik local execution`, 'unsupported-stdlib-type');
+            } else {
+              this.report(node.operand, `Unresolved type: ${type}`);
+            }
+          }
+          this.types.set(node.operand, type); result = 'Boolean'; break;
+        }
+        const operand = this.infer(node.operand, scope, { ...ctx, inExpression: true });
         if (node.op === '++' || node.op === '--') { this.writable(node.operand, scope); this.dereference(node.operand, operand); }
         if (node.op === '!') { this.mismatch(node.operand, operand, 'Boolean'); result = 'Boolean'; }
         else if (node.op === '!!') result = nonNull(operand);
@@ -824,9 +955,22 @@ class Analyzer {
         break;
       }
       case 'binary': {
-        const left = this.infer(node.left, scope, ctx);
+        const exprCtx = { ...ctx, inExpression: true };
+        const left = this.infer(node.left, scope, exprCtx);
         if (['is', '!is', 'as'].includes(node.op)) {
           const type = node.right.kind === 'identifier' ? clean(node.right.name) : UNKNOWN;
+          const parts = typeParts(type);
+          if (node.op !== 'as' && parts.args.some(a => a !== '*')) {
+            this.report(node.right, `Cannot check for instance of erased type: ${type}`);
+          } else if (node.op === 'as' && parts.base === 'Array' && parts.args.some(a => a !== '*')) {
+            this.report(node.right, `Reified generic array cast 'as ${type}' is not yet supported in Epik local execution`, 'reified-array-cast');
+          } else if (type !== UNKNOWN && !this.isKnownType(type, scope)) {
+            if (unsupportedStdlibTypes.has(parts.base)) {
+              this.report(node.right, `Type '${type}' is not yet supported in Epik local execution`, 'unsupported-stdlib-type');
+            } else {
+              this.report(node.right, `Unresolved type: ${type}`);
+            }
+          }
           this.types.set(node.right, type); result = node.op === 'as' ? type : 'Boolean'; break;
         }
         const assignment = ['=', '+=', '-=', '*=', '/=', '%='].includes(node.op);
@@ -836,7 +980,7 @@ class Analyzer {
           if (mapBases.has(base)) target = args[1] ?? UNKNOWN;
         }
         const rightScope = node.op === '&&' || node.op === '||' ? this.branchScope(scope, node.right, node.left, node.op === '&&') : scope;
-        const right = this.infer(node.right, rightScope, ctx, assignment ? target : expected);
+        const right = this.infer(node.right, rightScope, assignment ? { ...ctx, inExpression: true } : exprCtx, assignment ? target : expected);
         if (assignment) {
           this.writable(node.left, scope);
           this.mismatch(node.right, node.op === '=' ? right : this.arithmetic(node.op[0], left, right), target);
@@ -846,7 +990,19 @@ class Analyzer {
         } else if (['==', '!=', '===', '!==', '<', '>', '<=', '>=', 'in', '!in'].includes(node.op)) result = 'Boolean';
         else if (node.op === '?:') result = common(nonNull(left), right);
         else if (node.op === 'to') result = generic('Pair', left, right);
-        else if (['..', '..<', 'until', 'downTo'].includes(node.op)) result = left === UNKNOWN || right === UNKNOWN ? UNKNOWN : `${left === 'Char' ? 'Char' : left === 'Long' || right === 'Long' ? 'Long' : 'Int'}Range`;
+        else if (['..', '..<', 'until', 'downTo'].includes(node.op)) {
+          const validRangeEnd = (t: string) => t === UNKNOWN || ['Int', 'Long', 'Char', 'Byte', 'Short'].includes(nonNull(t));
+          if (!validRangeEnd(left) || !validRangeEnd(right)) {
+            if (nonNull(left) === nonNull(right) || (numbers.has(nonNull(left)) && numbers.has(nonNull(right)))) {
+              this.report(node, `Range operator '${node.op}' on '${left}..${right}' is not yet supported in Epik local execution`, 'comparable-range');
+            } else {
+              this.report(node, `Range operator '${node.op}' cannot be applied to '${left}' and '${right}'`);
+            }
+            result = UNKNOWN;
+          } else {
+            result = left === UNKNOWN || right === UNKNOWN ? UNKNOWN : `${left === 'Char' ? 'Char' : left === 'Long' || right === 'Long' ? 'Long' : 'Int'}Range`;
+          }
+        }
         else if (node.op === 'step') result = left;
         else if (['and', 'or', 'xor', 'shl', 'shr', 'ushr'].includes(node.op)) result = left;
         else { this.dereference(node.left, left); this.dereference(node.right, right); result = this.arithmetic(node.op, nonNull(left), nonNull(right)); }
@@ -854,24 +1010,39 @@ class Analyzer {
       }
       case 'lambda': result = this.lambda(node, scope, ctx, expected); break;
       case 'if': {
-        this.mismatch(node.condition, this.infer(node.condition, scope, ctx), 'Boolean');
+        this.mismatch(node.condition, this.infer(node.condition, scope, { ...ctx, inExpression: true }), 'Boolean');
         const then = this.infer(node.then, this.branchScope(scope, node.then, node.condition), ctx, expected);
         const otherwise = node.otherwise ? this.infer(node.otherwise, this.branchScope(scope, node.otherwise, node.condition, false), ctx, expected) : 'Unit';
         result = common(then, otherwise); break;
       }
       case 'when': {
-        if (node.subject) this.infer(node.subject, scope, ctx);
+        const baseSubjectType = node.subject ? this.infer(node.subject, scope, { ...ctx, inExpression: true }) : undefined;
+        let subjectScope = scope;
         result = 'Nothing';
         for (const branch of node.branches) {
-          const inner = this.scope(scope, branch.body);
+          if (node.subject) {
+            this.whenBranchSubjectTypes.set(
+              branch,
+              node.subject.kind === 'identifier'
+                ? this.refined(subjectScope, node.subject.name) ?? baseSubjectType ?? UNKNOWN
+                : baseSubjectType ?? UNKNOWN,
+            );
+          }
+          const inner = this.scope(subjectScope, branch.body);
           for (const condition of branch.conditions) {
-            const type = this.infer(condition, scope, ctx);
+            const type = this.infer(condition, subjectScope, { ...ctx, inExpression: true });
             if (!node.subject) this.mismatch(condition, type, 'Boolean');
           }
           if (branch.conditions.length === 1) {
             const condition = branch.conditions[0];
             if (!node.subject) this.refine(inner, condition, true);
-            else if (node.subject.kind === 'identifier' && condition.kind === 'unary' && condition.op === 'is' && condition.operand.kind === 'identifier') inner.refinements.set(node.subject.name, clean(condition.operand.name));
+            else if (node.subject.kind === 'identifier' && condition.kind === 'unary' && condition.op === 'is' && condition.operand.kind === 'identifier') {
+              inner.refinements.set(node.subject.name, clean(condition.operand.name));
+            } else if (node.subject.kind === 'identifier' && condition.kind === 'unary' && condition.op === '!is' && condition.operand.kind === 'identifier') {
+              const excluded = this.scope(subjectScope, branch.body);
+              excluded.refinements.set(node.subject.name, clean(condition.operand.name));
+              subjectScope = excluded;
+            }
           }
           result = common(result, this.infer(branch.body, inner, ctx, expected));
         }
@@ -879,25 +1050,54 @@ class Analyzer {
         break;
       }
       case 'for': {
-        const iterable = this.infer(node.iterable, scope, ctx), inner = this.scope(scope, node.body), item = elementType(iterable);
+        const iterable = this.infer(node.iterable, scope, { ...ctx, inExpression: true }), inner = this.scope(scope, node.body), item = elementType(iterable);
         this.dereference(node.iterable, iterable);
-        node.names.forEach((name, i) => this.add(inner, name, this.destructured(item, i, node.names.length), true, 'variable', { start: node.start, end: node.iterable.start }));
-        this.infer(node.body, inner, ctx); result = 'Unit'; break;
+        const isDestr = !!node.destructured || node.names.length > 1;
+        node.names.forEach((name, i) => this.add(inner, name, this.destructured(item, i, node.names.length, scope, isDestr, node.iterable), true, 'variable', { start: node.start, end: node.iterable.start }));
+        this.infer(node.body, inner, { ...ctx, inExpression: false, inLambda: false }); result = 'Unit'; break;
       }
-      case 'while': this.mismatch(node.condition, this.infer(node.condition, scope, ctx), 'Boolean'); this.infer(node.body, this.branchScope(scope, node.body, node.condition), ctx); result = 'Unit'; break;
+      case 'while': this.mismatch(node.condition, this.infer(node.condition, scope, { ...ctx, inExpression: true }), 'Boolean'); this.infer(node.body, this.branchScope(scope, node.body, node.condition), { ...ctx, inExpression: false, inLambda: false }); result = 'Unit'; break;
       case 'return': {
+        if (!node.label && ctx.inLambda) {
+          if (ctx.lambdaLabel) {
+            this.report(node, "Non-local 'return' inside a lambda is not yet supported in Epik local execution", 'non-local-return');
+          } else {
+            this.report(node, "'return' is not allowed here");
+          }
+        } else if (ctx.inExpression) {
+          this.report(node, "'return' inside an expression is not yet supported in Epik local execution", 'return-in-expression');
+        }
         const target = node.label ? ctx.lambdaReturnType : ctx.returnType;
-        const actual = node.value ? this.infer(node.value, scope, ctx, target) : 'Unit';
+        const actual = node.value ? this.infer(node.value, scope, { ...ctx, inExpression: true }, target) : 'Unit';
         this.mismatch(node.value ?? node, actual, target);
         result = 'Nothing'; break;
       }
-      case 'throw': this.infer(node.value, scope, ctx); result = 'Nothing'; break;
-      case 'break': case 'continue': result = 'Nothing'; break;
+      case 'throw': this.infer(node.value, scope, { ...ctx, inExpression: true }); result = 'Nothing'; break;
+      case 'break': case 'continue':
+        if (ctx.inLambda) {
+          if (ctx.lambdaLabel) {
+            this.report(node, `'${node.kind}' inside a lambda across loop boundaries is not yet supported in Epik local execution`, 'non-local-break-continue');
+          } else {
+            this.report(node, `'${node.kind}' is only allowed inside a loop`);
+          }
+        } else if (ctx.inExpression) {
+          this.report(node, `'${node.kind}' inside an expression is not yet supported in Epik local execution`, 'jump-in-expression');
+        }
+        result = 'Nothing'; break;
       case 'try': {
         result = this.infer(node.body, scope, ctx, expected);
         for (const clause of node.catches) {
           const inner = this.scope(scope, clause.body);
-          this.add(inner, clause.param.name, clean(clause.param.type), true, 'parameter', clause.param);
+          const catchType = clean(clause.param.type);
+          if (!this.isKnownType(catchType, scope)) {
+            const catchBase = typeParts(nonNull(catchType)).base;
+            if (unsupportedStdlibTypes.has(catchBase)) {
+              this.report(clause.param, `Exception type '${clause.param.type}' is not yet supported in Epik local execution`, 'unsupported-stdlib-type');
+            } else {
+              this.report(clause.param, `Unresolved exception type: ${clause.param.type}`);
+            }
+          }
+          this.add(inner, clause.param.name, catchType, true, 'parameter', clause.param);
           result = common(result, this.infer(clause.body, inner, ctx, expected));
         }
         if (node.finallyBody) this.infer(node.finallyBody, scope, ctx);

@@ -9,6 +9,32 @@ export interface RunnerAdapterOptions {
   defaultFallback?: FallbackPolicy;
 }
 
+function collectUnsupportedFeatures(result: ExecutionResult): string[] {
+  const fromField = result.unsupportedFeatures ?? [];
+  const fromDiags = result.diagnostics
+    .filter((d) => d.kind === 'unsupported' && d.feature)
+    .map((d) => d.feature!);
+  return [...new Set([...fromField, ...fromDiags])];
+}
+
+function shouldFallbackToRemote(localResult: ExecutionResult): string[] | null {
+  const unsupportedFeatures = collectUnsupportedFeatures(localResult);
+  const hasUnsupportedDiagnostic = localResult.diagnostics.some((d) => d.kind === 'unsupported');
+  if (hasUnsupportedDiagnostic || unsupportedFeatures.length > 0) {
+    return unsupportedFeatures.length > 0 ? unsupportedFeatures : ['unsupported-kotlin-feature'];
+  }
+  const hasRegularCompileError = localResult.diagnostics.some(
+    (d) => d.severity === 'error' && d.kind !== 'unsupported'
+  );
+  if (hasRegularCompileError) {
+    return null;
+  }
+  if (localResult.diagnostics.length === 0 && typeof localResult.error === 'string' && /^Unsupported\b/i.test(localResult.error)) {
+    return ['unsupported-kotlin-runtime'];
+  }
+  return null;
+}
+
 export class RunnerAdapter {
   private activeMode: RunnerMode;
   private readonly localRunner: EpikRunner;
@@ -47,9 +73,15 @@ export class RunnerAdapter {
     }
 
     // Opt-in remote fallback: buffer stdout locally until we know whether local succeeded
-    // so fallback output never interleaves with partial local output.
+    // or failed due to an unsupported feature so fallback output never interleaves.
     const localResult = await this.localRunner.run(code, { ...options, onStdout: undefined });
     if (localResult.success) {
+      if (localResult.output) options.onStdout?.(localResult.output);
+      return localResult;
+    }
+
+    const unsupportedFeatures = shouldFallbackToRemote(localResult);
+    if (!unsupportedFeatures) {
       if (localResult.output) options.onStdout?.(localResult.output);
       return localResult;
     }
@@ -58,6 +90,7 @@ export class RunnerAdapter {
     return {
       ...remoteResult,
       fallbackUsed: true,
+      unsupportedFeatures,
     };
   }
 
