@@ -1,6 +1,6 @@
 # Benchmarks & Bundle Sizes
 
-Correctness and build artifacts are verified in CI (`lint`, `typecheck`, `build:site`, and Vitest unit/contract/benchmark tests) and locally across Playwright Chromium browser tests and `kotlinc` conformance harnesses.
+Correctness and build artifacts are verified in CI (`lint`, `typecheck`, `build:site`, Vitest unit/contract/benchmark tests, and Playwright Chromium E2E tests) and locally across `kotlinc 2.1.20` differential parity and upstream `codegen/box` conformance harnesses.
 
 ## Reproducing Checks Locally
 
@@ -29,7 +29,7 @@ Epik measures compiler compatibility against two external baselines rather than 
 | `JetBrains/kotlin@v2.1.20` `codegen/box` (in-scope) | 4,835 | 592 (12.2%) | 4,241 (`2,443` explicit `unsupported`, `1,798` compile-rejected) | 2 (`1` runtime error, `1` wrong output; `0` compiler/worker crashes, `0` timeouts) |
 | Tracked benchmarks & snippets vs. `kotlinc 2.1.20` | 41 | 41 (100.0%) | 0 | 0 |
 
-The `2` remaining `bad` cases in `codegen/box` are both upstream `JS_IR`-ignored `binaryOp` edge tests: one reflects JavaScript's single IEEE-754 `number` representation for `Double == Any` (`eqNullableDoublesToInt.kt`), and the other tests a JVM-only safe-call RHS skip quirk (`eqNullableToPrimitiveWithSideEffects.kt`). Valid Kotlin features outside Epik's local subset are flagged cleanly at compile time with structured `kind: 'unsupported'` diagnostics.
+The `2` remaining `bad` cases in `codegen/box` are both upstream `JS_IR`-ignored `binaryOp` edge tests: one reflects JavaScript's single IEEE-754 `number` representation for `Double == Any` (`eqNullableDoublesToInt.kt`), and the other tests a JVM-only safe-call RHS skip quirk (`eqNullableToPrimitiveWithSideEffects.kt`). Valid Kotlin features outside Epik's local subset are flagged cleanly at compile time with structured `kind: 'unsupported'` diagnostics. See the auto-generated [Conformance Matrix](conformance.md) (`pnpm conformance:docs`) for the per-directory `codegen/box` breakdown.
 
 ---
 
@@ -40,10 +40,10 @@ Measured directly on the built outputs in `packages/*/dist`:
 | Artifact | Purpose | Raw Size | Gzip Size |
 | :--- | :--- | ---: | ---: |
 | `@epik-js/engine/analyzer` (`analyzer.js` + `checker-*.js`) | Main-thread lexer, parser, and semantic checker (no Kotlin runtime) | 89.5 KB | 21.8 KB |
-| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 13.8 KB | 4.2 KB |
+| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 14.2 KB | 4.3 KB |
 | `@epik-js/codemirror` (`index.js`, peer CM6 external) | Kotlin mode, AST autocomplete, KDocs, IntelliJ themes, linter | 96.0 KB | 16.3 KB |
-| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 556.6 KB | 163.9 KB |
-| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 2,028.4 KB | 343.7 KB |
+| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 557.0 KB | 164.0 KB |
+| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 2,028.6 KB | 343.7 KB |
 
 ---
 
@@ -60,4 +60,4 @@ Measured directly on the built outputs in `packages/*/dist`:
 
 ## Measuring Runtime Timing on Your Hardware
 
-Client execution time varies by snippet size, coroutine delays, first-run JIT warmup, and device CPU. Both `<epik-kotlin>` embeds and the [Online Playground](../playground/) report `compile`, `run`, and `total` timing in milliseconds on every run, and the Playground engine selector lets you run the same snippet on **Epik Local (Browser)** vs. **JetBrains API (Remote)** directly in your browser.
+Client execution time varies by snippet size, coroutine delays, first-run JIT warmup, and device CPU. Both `<epik-kotlin>` embeds and the [Online Playground](../../playground/) report `compile`, `run`, and `total` timing in milliseconds on every run, and the Playground engine selector lets you run the same snippet on **Epik Local (Browser)** vs. **JetBrains API (Remote)** directly in your browser.

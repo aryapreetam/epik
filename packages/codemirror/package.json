@@ -1,6 +1,6 @@
 {
   "name": "@epik-js/codemirror",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "CodeMirror 6 Kotlin language extension with AST-backed autocomplete, IntelliJ themes, and live semantic diagnostics powered by @epik-js/engine.",
   "license": "Apache-2.0",
   "type": "module",
@@ -28,13 +28,30 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@epik-js/engine": "workspace:*"
+  },
+  "peerDependencies": {
+    "@codemirror/autocomplete": "^6.0.0",
+    "@codemirror/commands": "^6.0.0",
+    "@codemirror/language": "^6.0.0",
+    "@codemirror/legacy-modes": "^6.0.0",
+    "@codemirror/lint": "^6.0.0",
+    "@codemirror/state": "^6.0.0",
+    "@codemirror/view": "^6.0.0",
+    "@lezer/highlight": "^1.0.0"
+  },
+  "devDependencies": {
     "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.12.4",
@@ -42,7 +59,6 @@
     "@codemirror/lint": "^6.9.7",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",
-    "@epik-js/engine": "workspace:*",
     "@lezer/highlight": "^1.2.4"
   }
 }

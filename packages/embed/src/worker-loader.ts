@@ -1,4 +1,5 @@
 import { ApiRunner, EpikRunner, RunnerAdapter } from '@epik-js/engine/runner';
+import type { EmbedRunnerAdapter } from './types.ts';
 
 export interface EpikEmbedConfig {
   workerUrl?: string;
@@ -22,7 +23,7 @@ const capturedScriptUrl: string | undefined = (() => {
 
 let globalConfig: EpikEmbedConfig = {};
 const blobUrlCache = new Map<string, Promise<string>>();
-const adapterCache = new Map<string, RunnerAdapter>();
+const adapterCache = new Map<string, EmbedRunnerAdapter>();
 
 export function configureEpikEmbed(config: EpikEmbedConfig): void {
   globalConfig = { ...globalConfig, ...config };
@@ -86,7 +87,7 @@ export async function createEmbedWorker(workerUrl: string): Promise<Worker> {
  * Returns a shared warm RunnerAdapter per worker URL so multiple embeds on one page
  * reuse a single Web Worker isolate instead of spawning a worker per embed.
  */
-export function getSharedRunnerAdapter(workerSrc?: string | null): RunnerAdapter {
+export function getSharedRunnerAdapter(workerSrc?: string | null): EmbedRunnerAdapter {
   const resolved = resolveWorkerUrl(workerSrc);
   let adapter = adapterCache.get(resolved);
   if (!adapter) {

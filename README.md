@@ -25,6 +25,10 @@
   <a href="https://aryapreetam.github.io/epik/getting-started/embed/"><strong>Embed Guide</strong></a>
   &nbsp;|&nbsp;
   <a href="https://aryapreetam.github.io/epik/getting-started/engine/"><strong>Engine API</strong></a>
+  &nbsp;|&nbsp;
+  <a href="https://aryapreetam.github.io/epik/reference/conformance/"><strong>Conformance Matrix</strong></a>
+  &nbsp;|&nbsp;
+  <a href="https://aryapreetam.github.io/epik/blog/"><strong>Blog</strong></a>
 </p>
 
 ---
@@ -87,7 +91,7 @@ const result = await executeKotlin(`
 console.log(result.output); // [1, 4, 9, 16, 25]
 ```
 
-In browser UIs, import `@epik-js/engine/analyzer` and `@epik-js/engine/runner` so the Kotlin stdlib runtime stays inside the Web Worker.
+In browser UIs, import `@epik-js/engine/analyzer` and `@epik-js/engine/runner` so the Kotlin stdlib runtime stays inside the Web Worker. Packages are currently `0.0.1` (monorepo-only prior to npm publication); build locally via `pnpm build:packages` or use the CDN `<script>` embed above.
 
 ---
 
@@ -97,12 +101,14 @@ Prerequisites: Node `>=20`, `pnpm@12`, and `mkdocs-material` (for building docs)
 
 ```bash
 pnpm install
-pnpm test           # Unit + 21 language/coroutine benchmark tests (Vitest)
-pnpm lint           # Oxlint across packages, apps, scripts
-pnpm typecheck      # TypeScript check across all workspace packages
-pnpm dev:playground # Start local Playground dev server
-pnpm build:site     # Build packages, embed, playground, and merged MkDocs site/
-pnpm test:e2e       # Playwright browser checks against merged site/
+pnpm test              # Vitest: unit, contract, runner pool, 36 language/coroutine benchmarks, playground checks
+pnpm lint              # Oxlint across packages, apps, scripts
+pnpm typecheck         # TypeScript check across all workspace packages
+pnpm dev:playground    # Start local Playground dev server
+pnpm build:site        # Build packages, embed, playground, and merged MkDocs site/
+pnpm test:e2e          # Playwright browser checks against merged site/
+pnpm conformance:diff  # Differential parity vs. local kotlinc 2.1.20 JVM (41 tracked programs)
+pnpm conformance:box   # Upstream JetBrains/kotlin@v2.1.20 codegen/box conformance suite
 ```
 
 ---

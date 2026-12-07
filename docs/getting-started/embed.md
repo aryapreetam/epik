@@ -74,6 +74,9 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
     });
     ```
 
+    !!! note "Pre-release workspace packages (`0.0.1`)"
+        `@epik-js/embed` is currently versioned `0.0.1` in the monorepo and not yet published to npm. Use the Script Tag (`epik-embed.iife.js`) above or install/link from a local `pnpm build:packages` checkout.
+
 ---
 
 ## Documentation Platform Integrations
@@ -116,7 +119,7 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 | `label` | `string` | `Main.kt` | Header filename/label shown in the toolbar. |
 | `theme` | `auto` \| `dark` \| `light` | `auto` | Tracks MkDocs Material / `data-theme` / `prefers-color-scheme`, or forces a specific IntelliJ theme. |
 | `indent` | `2` \| `4` | `2` | Spaces per indent level for Tab/Enter and buffer re-indentation when updated dynamically. |
-| `fallback` | `never` \| `jetbrains` | `never` | Opt-in remote fallback to JetBrains' Kotlin API if local compilation/execution fails (for example, unsupported JVM reflection). |
+| `fallback` | `never` \| `jetbrains` | `never` | Opt-in remote fallback to JetBrains' Kotlin API only when local compilation reports `kind: 'unsupported'` diagnostics (for example, unsupported JVM reflection — syntax and type errors stay local). |
 | `runner` | `epik` \| `api` | `epik` | Execution backend (`epik` local Web Worker or `api` JetBrains remote compiler). |
 | `autorun` | boolean attribute | `false` | Runs the snippet once when connected. |
 | `readonly` | boolean attribute | `false` | Disables editing while keeping the **Run** button active. |
@@ -138,6 +141,7 @@ el.addEventListener('epik-result', (event) => {
 el.code = 'fun main() { println(42) }';
 const result = await el.run();
 el.reset();
+el.destroy(); // Tears down the internal CodeMirror view (also called automatically on DOM disconnect)
 ```
 
 ---

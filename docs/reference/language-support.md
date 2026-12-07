@@ -1,6 +1,6 @@
 # Language Support & Limitations
 
-Epik targets **Kotlin/JVM-compatible behavior** for idiomatic Kotlin standard library, collections, algorithms, and core coroutines code running in the browser. Coverage below is verified by automated unit/contract tests, 36 benchmark tests in `packages/engine`, and reproducible conformance and `kotlinc` differential scripts documented in [Benchmarks & Conformance](./benchmarks.md).
+Epik targets **Kotlin/JVM-compatible behavior** for idiomatic Kotlin standard library, collections, algorithms, and core coroutines code running in the browser. Coverage below is verified by automated unit/contract tests, 36 benchmark tests in `packages/engine`, [Benchmarks & Bundle Sizes](./benchmarks.md), and the auto-generated [Conformance Matrix](./conformance.md).
 
 ## Supported Features
 

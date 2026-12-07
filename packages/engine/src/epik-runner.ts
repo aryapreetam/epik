@@ -27,7 +27,8 @@ export class EpikRunner implements KotlinRunner {
   private worker: Worker | null = null;
   private workerPromise: Promise<Worker> | null = null;
   private currentRequestId = 0;
-  private activePending = new Map<string, () => void>();
+  private activePending = new Map<string, (reason?: string) => void>();
+  private warmPending = new Set<string>();
   private runCount = 0;
   private readonly createWorkerFn: () => Worker | Promise<Worker>;
   private readonly maxRunsBeforeRecycle: number;
@@ -41,27 +42,31 @@ export class EpikRunner implements KotlinRunner {
     return typeof Worker !== 'undefined';
   }
 
-  private terminateWorker(): void {
+  private failWarmPending(reason: string): void {
+    for (const id of [...this.warmPending]) {
+      this.warmPending.delete(id);
+      this.activePending.get(id)?.(reason);
+    }
+  }
+
+  private terminateWorker(reason?: string): void {
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
     }
     this.workerPromise = null;
     this.runCount = 0;
+    if (reason) {
+      this.failWarmPending(reason);
+    }
   }
 
   private wireWarmWorker(worker: Worker): Worker {
     worker.onerror = () => {
-      for (const cancel of [...this.activePending.values()]) {
-        cancel();
-      }
-      this.terminate();
+      this.terminateWorker('Execution cancelled (worker error)');
     };
     worker.onmessageerror = () => {
-      for (const cancel of [...this.activePending.values()]) {
-        cancel();
-      }
-      this.terminate();
+      this.terminateWorker('Execution cancelled (invalid worker message)');
     };
     this.worker = worker;
     return worker;
@@ -107,7 +112,7 @@ export class EpikRunner implements KotlinRunner {
     const requestId = `epik_req_${++this.currentRequestId}_${Date.now()}`;
     const timeoutMs = Math.min(2500, Math.max(1, options.timeoutMs ?? 2500));
 
-    if (++this.runCount > this.maxRunsBeforeRecycle) {
+    if (++this.runCount > this.maxRunsBeforeRecycle && this.warmPending.size === 0) {
       this.terminateWorker();
     }
 
@@ -143,6 +148,7 @@ export class EpikRunner implements KotlinRunner {
       const cleanup = () => {
         clearTimeout(timer);
         this.activePending.delete(requestId);
+        this.warmPending.delete(requestId);
         attachedWorker?.removeEventListener('message', handleMessage);
       };
 
@@ -153,11 +159,12 @@ export class EpikRunner implements KotlinRunner {
         resolve(result);
       };
 
-      this.activePending.set(requestId, () => {
+      this.warmPending.add(requestId);
+      this.activePending.set(requestId, (reason = 'Execution cancelled') => {
         finish({
           success: false,
           output,
-          error: 'Execution cancelled',
+          error: reason,
           compileTimeMs: 0,
           runTimeMs: 0,
           totalTimeMs: 0,
@@ -172,7 +179,6 @@ export class EpikRunner implements KotlinRunner {
         worker.addEventListener('message', handleMessage);
 
         timer = setTimeout(() => {
-          this.terminateWorker();
           finish({
             success: false,
             output,
@@ -190,12 +196,12 @@ export class EpikRunner implements KotlinRunner {
             ],
             runner: 'epik',
           });
+          this.terminateWorker('Execution cancelled (shared worker terminated after sibling timeout)');
         }, timeoutMs);
 
         try {
           worker.postMessage({ id: requestId, code, timeoutMs } satisfies EpikWorkerRequest);
         } catch (err: unknown) {
-          this.terminateWorker();
           finish({
             success: false,
             output,
@@ -206,6 +212,7 @@ export class EpikRunner implements KotlinRunner {
             diagnostics: [],
             runner: 'epik',
           });
+          this.terminateWorker('Execution cancelled (worker dispatch failed)');
         }
       };
 

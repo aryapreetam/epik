@@ -227,6 +227,10 @@ importers:
 
   packages/codemirror:
     dependencies:
+      '@epik-js/engine':
+        specifier: workspace:*
+        version: link:../engine
+    devDependencies:
       '@codemirror/autocomplete':
         specifier: ^6.20.3
         version: 6.20.4
@@ -248,15 +252,12 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.13
         version: 6.44.2
-      '@epik-js/engine':
-        specifier: workspace:*
-        version: link:../engine
       '@lezer/highlight':
         specifier: ^1.2.4
         version: 1.2.5
 
   packages/embed:
-    dependencies:
+    devDependencies:
       '@codemirror/commands':
         specifier: ^6.11.1
         version: 6.11.2

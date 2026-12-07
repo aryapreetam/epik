@@ -1,6 +1,6 @@
 {
   "name": "@epik-js/engine",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "In-browser Kotlin compiler, semantic checker, and Web Worker execution engine with zero server round-trips.",
   "license": "Apache-2.0",
   "type": "module",
@@ -46,6 +46,9 @@
     "dist",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"

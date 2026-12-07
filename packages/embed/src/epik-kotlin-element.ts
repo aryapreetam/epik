@@ -17,14 +17,15 @@ import {
   kotlinLinter,
   normalizeIndentSize,
   reindentCode,
-  type IndentSize,
 } from '@epik-js/codemirror';
-import {
-  formatUnsupportedFallbackNotice,
-  type ExecutionResult,
-  type FallbackPolicy,
-  type RunnerMode,
-} from '@epik-js/engine/runner';
+import { formatUnsupportedFallbackNotice } from '@epik-js/engine/runner';
+import type {
+  EmbedExecutionResult,
+  EmbedFallbackPolicy,
+  EmbedIndentSize,
+  EmbedRunnerMode,
+  EmbedThemeMode,
+} from './types.ts';
 import { applyEmbedStyles } from './styles.ts';
 import { dedentCode, encodeShareHash } from './utils.ts';
 import { getSharedRunnerAdapter } from './worker-loader.ts';
@@ -68,7 +69,7 @@ if (template) {
   `;
 }
 
-export type EmbedThemeMode = 'auto' | 'dark' | 'light';
+export type { EmbedThemeMode } from './types.ts';
 
 const BaseHTMLElement = typeof HTMLElement !== 'undefined' ? HTMLElement : (class {} as typeof HTMLElement);
 
@@ -110,7 +111,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
   #readOnlyCompartment = new Compartment();
   #autocompleteCompartment = new Compartment();
   #indentCompartment = new Compartment();
-  #activeIndentSize: IndentSize = 2;
+  #activeIndentSize: EmbedIndentSize = 2;
 
   #initialCode = '';
   #currentCode = '';
@@ -199,11 +200,11 @@ export class EpikKotlinElement extends BaseHTMLElement {
     else this.removeAttribute('theme');
   }
 
-  get indent(): IndentSize {
+  get indent(): EmbedIndentSize {
     return normalizeIndentSize(this.getAttribute('indent'));
   }
 
-  set indent(value: IndentSize) {
+  set indent(value: EmbedIndentSize) {
     const normalized = normalizeIndentSize(value);
     if (normalized === 2) this.removeAttribute('indent');
     else this.setAttribute('indent', String(normalized));
@@ -225,22 +226,22 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.toggleAttribute('autorun', Boolean(on));
   }
 
-  get fallback(): FallbackPolicy {
+  get fallback(): EmbedFallbackPolicy {
     return this.getAttribute('fallback') === 'jetbrains' ? 'jetbrains' : 'never';
   }
 
-  set fallback(value: FallbackPolicy) {
+  set fallback(value: EmbedFallbackPolicy) {
     if (value === 'jetbrains') this.setAttribute('fallback', 'jetbrains');
     else this.removeAttribute('fallback');
   }
 
-  get runner(): RunnerMode {
+  get runner(): EmbedRunnerMode {
     const raw = this.getAttribute('runner');
     if (raw === 'api' || raw === 'epik') return raw;
     return 'auto';
   }
 
-  set runner(value: RunnerMode) {
+  set runner(value: EmbedRunnerMode) {
     if (value && value !== 'auto') this.setAttribute('runner', value);
     else this.removeAttribute('runner');
   }
@@ -296,6 +297,15 @@ export class EpikKotlinElement extends BaseHTMLElement {
       clearTimeout(this.#copyResetTimer);
       this.#copyResetTimer = null;
     }
+    if (this.#view) {
+      this.#view.destroy();
+      this.#view = null;
+    }
+  }
+
+  /** Tears down CodeMirror view, observers, and pending UI timers. */
+  destroy(): void {
+    this.disconnectedCallback();
   }
 
   attributeChangedCallback(name: string, oldVal: string | null, newVal: string | null): void {
@@ -326,7 +336,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.#setVisualState('idle');
   }
 
-  async run(): Promise<ExecutionResult | null> {
+  async run(): Promise<EmbedExecutionResult | null> {
     if (this.#isRunning) return null;
     const source = this.code;
     this.#isRunning = true;
@@ -362,7 +372,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
 
       this.#renderResult(result);
       this.dispatchEvent(
-        new CustomEvent<ExecutionResult>('epik-result', {
+        new CustomEvent<EmbedExecutionResult>('epik-result', {
           detail: result,
           bubbles: true,
           composed: true,
@@ -371,7 +381,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
       return result;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      const failure: ExecutionResult = {
+      const failure: EmbedExecutionResult = {
         success: false,
         output: streamed,
         error: message,
@@ -551,7 +561,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.#playgroundLink.href = `${baseUrl}${encodeShareHash(this.code)}`;
   }
 
-  #renderResult(result: ExecutionResult): void {
+  #renderResult(result: EmbedExecutionResult): void {
     this.#outputPanel.hidden = false;
     const totalMs = Math.round(result.totalTimeMs * 10) / 10;
     const engineLabel =

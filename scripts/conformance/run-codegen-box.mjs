@@ -16,15 +16,18 @@ function parseArgs(argv) {
     ref: DEFAULT_REF,
     category: null,
     limit: 0,
+    maxBad: null,
     workers: Math.max(2, Math.min(8, cpus().length - 1)),
     timeoutMs: 400,
     out: resolve(rootDir, '.cache/conformance-box-report.json'),
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') continue;
     if (arg === '--ref' && argv[i + 1]) opts.ref = argv[++i];
     else if (arg === '--category' && argv[i + 1]) opts.category = argv[++i];
     else if (arg === '--limit' && argv[i + 1]) opts.limit = Number(argv[++i]);
+    else if (arg === '--max-bad' && argv[i + 1]) opts.maxBad = Number(argv[++i]);
     else if (arg === '--workers' && argv[i + 1]) opts.workers = Math.max(1, Number(argv[++i]));
     else if (arg === '--timeout' && argv[i + 1]) opts.timeoutMs = Math.max(50, Number(argv[++i]));
     else if (arg === '--out' && argv[i + 1]) opts.out = resolve(rootDir, argv[++i]);
@@ -422,6 +425,11 @@ async function main() {
   }
 
   console.log(`\nFull JSON report written to: ${relative(rootDir, opts.out)}`);
+
+  if (opts.maxBad !== null && summary.bad > opts.maxBad) {
+    console.error(`Conformance regression: bad=${summary.bad} exceeds --max-bad=${opts.maxBad}`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {

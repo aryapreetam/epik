@@ -1,7 +1,7 @@
 {
   "name": "epik-monorepo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.6.0",
@@ -19,7 +19,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "conformance:box": "node scripts/conformance/run-codegen-box.mjs",
-    "conformance:diff": "node scripts/conformance/run-differential.mjs"
+    "conformance:diff": "node scripts/conformance/run-differential.mjs",
+    "conformance:docs": "node scripts/conformance/generate-docs.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

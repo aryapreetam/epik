@@ -8,9 +8,9 @@ Entry points are split so browser UIs do not bundle the Kotlin stdlib runtime on
 
 | Subpath | Contents | Includes Kotlin Runtime? | Measured Built Size |
 | :--- | :--- | :--- | :--- |
-| `@epik-js/engine` | `compileKotlin`, `executeKotlin`, `analyzeKotlin`, runners, benchmarks | Yes (peer runtime deps) | Full package entry (Node or Worker) |
-| `@epik-js/engine/analyzer` | `analyzeKotlin`, `parseKotlin`, `tokenize`, AST & diagnostic types | No | 63.1 KB raw / 16.3 KB gzip |
-| `@epik-js/engine/runner` | `EpikRunner`, `ApiRunner`, `RunnerAdapter`, types | No | 10.5 KB raw / 3.0 KB gzip |
+| `@epik-js/engine` | `compileKotlin`, `executeKotlin`, `analyzeKotlin`, runners, benchmarks | Yes (`dependencies`) | Full package entry (Node or Worker) |
+| `@epik-js/engine/analyzer` | `analyzeKotlin`, `parseKotlin`, `tokenize`, AST & diagnostic types | No | 89.5 KB raw / 21.8 KB gzip |
+| `@epik-js/engine/runner` | `EpikRunner`, `ApiRunner`, `RunnerAdapter`, types | No | 14.2 KB raw / 4.3 KB gzip |
 | `@epik-js/engine/worker` | `registerEpikWorker` Web Worker handler | Yes | Bundled into worker target |
 
 ---
@@ -99,7 +99,7 @@ const isolated = await localRunner.runIsolated('fun main() { println("Isolated")
 
 ### Opt-In JetBrains Remote Fallback
 
-By default, `RunnerAdapter` runs strictly locally and makes no outbound network requests. To fall back to JetBrains' public Kotlin API when local execution fails (for example, unsupported JVM reflection), opt in explicitly:
+By default, `RunnerAdapter` runs strictly locally and makes no outbound network requests. To fall back to JetBrains' public Kotlin API only when local compilation reports an unsupported construct (`kind: 'unsupported'`, for example unsupported JVM APIs or reflection — regular syntax and type errors stay local), opt in explicitly:
 
 ```ts
 const adapter = new RunnerAdapter({

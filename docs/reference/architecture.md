@@ -21,11 +21,11 @@ flowchart LR
 
 ### 1. Separating Analysis from Execution
 
-The bundled worker (`epik-worker.js`) containing JetBrains' `kotlin@1.9.25` and `kotlinx-coroutines-core@1.7.3` runtime is `1,935.6 KB` uncompressed (`324.5 KB` gzipped). Keeping that bundle off the main UI thread avoids blocking page load and typing responsiveness.
+The bundled worker (`epik-worker.js`) containing JetBrains' `kotlin@1.9.25` and `kotlinx-coroutines-core@1.7.3` runtime is `2,028.6 KB` uncompressed (`343.7 KB` gzipped). Keeping that bundle off the main UI thread avoids blocking page load and typing responsiveness.
 
 `@epik-js/engine` exposes separate subpaths:
-- `@epik-js/engine/analyzer` (`63.1 KB` raw / `16.3 KB` gzip): Lexer, parser, and semantic checker only. Used on the main thread by `@epik-js/codemirror` for inline diagnostics and member completion.
-- `@epik-js/engine/runner` (`10.5 KB` raw / `3.0 KB` gzip): Main-thread Web Worker client and optional JetBrains API client.
+- `@epik-js/engine/analyzer` (`89.5 KB` raw / `21.8 KB` gzip): Lexer, parser, and semantic checker only. Used on the main thread by `@epik-js/codemirror` for inline diagnostics and member completion.
+- `@epik-js/engine/runner` (`14.2 KB` raw / `4.3 KB` gzip): Main-thread Web Worker client and optional JetBrains API client.
 - `@epik-js/engine/worker`: Compiler plus Kotlin stdlib/coroutines runtime, loaded inside a Web Worker.
 
 ### 2. Persistent Worker Pool and Two-Tier Watchdog

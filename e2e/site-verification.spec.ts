@@ -188,4 +188,47 @@ test.describe('Epik GitHub Pages Site & Playground Verification', () => {
     await expect(page.locator('.pg-problem-tag')).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   });
+
+  test('Conformance Matrix page renders kotlinc differential and codegen/box report', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/epik/reference/conformance/');
+    await expect(page.locator('h1')).toContainText('Conformance & kotlinc Parity Matrix');
+    await expect(page.locator('.md-content')).toContainText('41/41 (100.0%)');
+    await expect(page.locator('.md-content')).toContainText('4,835');
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('MkDocs Blog renders release post and runs embedded Kotlin examples locally', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/epik/blog/');
+    const postLink = page.locator('a[href*="introducing-epik"]').first();
+    await expect(postLink).toBeVisible();
+    await postLink.click();
+    await expect(page).toHaveURL(/\/epik\/blog\/2026\/12\/07\/introducing-epik\/$/);
+    await expect(page.locator('h1')).toContainText('Epik: Client-Side Kotlin Execution in the Browser');
+
+    const embeds = page.locator('epik-kotlin');
+    await expect(embeds).toHaveCount(2);
+
+    const basicsEmbed = embeds.nth(0);
+    await basicsEmbed.locator('button[data-action="run"]').click();
+    await expect(basicsEmbed.locator('.epik-output-body')).toContainText('Focused topics : [Null Safety, Coroutines]', { timeout: 15_000 });
+    await expect(basicsEmbed.locator('.epik-output-body')).toContainText('Total minutes  : 60');
+    await expect(basicsEmbed.locator('.epik-output-status')).toContainText('Succeeded');
+
+    const playgroundHref = await basicsEmbed.locator('a[data-action="playground"]').getAttribute('href');
+    expect(playgroundHref).toMatch(/playground\/#code=/);
+    expect(new URL(playgroundHref!, page.url()).pathname).toBe('/epik/playground/');
+
+    const coroutinesEmbed = embeds.nth(1);
+    await coroutinesEmbed.locator('button[data-action="run"]').click();
+    await expect(coroutinesEmbed.locator('.epik-output-body')).toContainText('Combined score : 70', { timeout: 15_000 });
+    await expect(coroutinesEmbed.locator('.epik-output-status')).toContainText('Succeeded');
+
+    expect(pageErrors).toEqual([]);
+  });
 });

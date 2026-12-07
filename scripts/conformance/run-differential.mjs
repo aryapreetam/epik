@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { dirname, relative, resolve, sep } from 'node:path';
@@ -11,19 +11,34 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const kotlincCacheDir = resolve(rootDir, '.cache/kotlinc');
 const jarCacheDir = resolve(rootDir, '.cache/diff-jars');
 const KOTLIN_VERSION = '2.1.20';
+const KOTLINC_ZIP_SHA256 = 'a118197b0de55ffab2bc8d5cd03a5e39033cfb53383d6931bc761dec0784891a';
 const COROUTINES_VERSION = '1.7.3';
+const COROUTINES_JAR_SHA256 = '1ab3acc38f3e7355c4f9d1ec62107a46fa73c899f3070d055e5d4373dfe67e12';
+
+const COROUTINES_JAR_URLS = [
+  `https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/${COROUTINES_VERSION}/kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`,
+  `https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/${COROUTINES_VERSION}/kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`,
+  `https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/${COROUTINES_VERSION}/kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`,
+];
+
+const KOTLINC_ZIP_URLS = [
+  `https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip`,
+];
 
 function parseArgs(argv) {
   const opts = {
     dir: null,
     filter: null,
-    concurrency: 4,
+    failOnBad: false,
+    concurrency: process.env.CI ? 2 : 4,
     out: resolve(rootDir, '.cache/conformance-diff-report.json'),
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') continue;
     if (arg === '--dir' && argv[i + 1]) opts.dir = resolve(process.cwd(), argv[++i]);
     else if (arg === '--filter' && argv[i + 1]) opts.filter = argv[++i];
+    else if (arg === '--fail-on-bad') opts.failOnBad = true;
     else if (arg === '--concurrency' && argv[i + 1]) opts.concurrency = Math.max(1, Number(argv[++i]));
     else if (arg === '--out' && argv[i + 1]) opts.out = resolve(rootDir, argv[++i]);
   }
@@ -68,24 +83,56 @@ async function collectRepoPrograms() {
   return items;
 }
 
+function fileSha256(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+function downloadWithMirrors(urls, destPath, expectedSha256, label) {
+  if (existsSync(destPath)) {
+    if (fileSha256(destPath) === expectedSha256) return;
+    rmSync(destPath, { force: true });
+  }
+
+  mkdirSync(dirname(destPath), { recursive: true });
+  const tmpPath = `${destPath}.tmp`;
+  let lastErr;
+
+  for (const url of urls) {
+    rmSync(tmpPath, { force: true });
+    console.log(`Downloading ${label} from ${new URL(url).hostname}...`);
+    try {
+      execFileSync(
+        'curl',
+        ['-fsSL', '--retry', '3', '--retry-delay', '2', '--retry-all-errors', '-A', 'epik-ci/1.0', url, '-o', tmpPath],
+        { stdio: 'inherit' }
+      );
+      const actual = fileSha256(tmpPath);
+      if (actual !== expectedSha256) {
+        throw new Error(`SHA-256 mismatch for ${label}: expected ${expectedSha256}, got ${actual}`);
+      }
+      renameSync(tmpPath, destPath);
+      return;
+    } catch (err) {
+      lastErr = err;
+      rmSync(tmpPath, { force: true });
+      console.warn(`Mirror failed (${new URL(url).hostname}): ${err.message}`);
+    }
+  }
+
+  throw lastErr ?? new Error(`Failed to download ${label} from all configured mirrors`);
+}
+
 function ensureKotlincToolchain() {
   const libsDir = resolve(kotlincCacheDir, 'libs');
   mkdirSync(libsDir, { recursive: true });
 
   const coroutinesJar = resolve(libsDir, `kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`);
-  if (!existsSync(coroutinesJar)) {
-    console.log(`Downloading kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar...`);
-    execFileSync(
-      'curl',
-      [
-        '-fsSL',
-        `https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/${COROUTINES_VERSION}/kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`,
-        '-o',
-        coroutinesJar,
-      ],
-      { stdio: 'inherit' }
-    );
-  }
+  downloadWithMirrors(
+    COROUTINES_JAR_URLS,
+    coroutinesJar,
+    COROUTINES_JAR_SHA256,
+    `kotlinx-coroutines-core-jvm-${COROUTINES_VERSION}.jar`
+  );
 
   let kotlincBin = process.env.KOTLINC_BIN || '';
   if (!kotlincBin) {
@@ -99,13 +146,14 @@ function ensureKotlincToolchain() {
     const cachedBin = resolve(kotlincCacheDir, 'kotlinc/bin/kotlinc');
     if (!existsSync(cachedBin)) {
       const zipPath = resolve(kotlincCacheDir, `kotlin-compiler-${KOTLIN_VERSION}.zip`);
-      console.log(`Downloading official JetBrains kotlin-compiler-${KOTLIN_VERSION}.zip into .cache/kotlinc/...`);
-      execFileSync(
-        'curl',
-        ['-fsSL', `https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip`, '-o', zipPath],
-        { stdio: 'inherit' }
+      downloadWithMirrors(
+        KOTLINC_ZIP_URLS,
+        zipPath,
+        KOTLINC_ZIP_SHA256,
+        `kotlin-compiler-${KOTLIN_VERSION}.zip`
       );
       execFileSync('unzip', ['-q', '-o', zipPath, '-d', kotlincCacheDir], { stdio: 'inherit' });
+      rmSync(zipPath, { force: true });
     }
     kotlincBin = cachedBin;
   }
@@ -123,12 +171,12 @@ async function runWithKotlinc(source, toolchain) {
 
   if (!existsSync(jarPath)) {
     writeFileSync(ktPath, source);
-    const compileArgs = [ktPath, '-include-runtime', '-d', jarPath];
+    const compileArgs = ['-J-Xmx512m', ktPath, '-include-runtime', '-d', jarPath];
     if (needsCoroutines) {
       compileArgs.push('-cp', toolchain.coroutinesJar);
     }
     try {
-      await execFileAsync(toolchain.kotlincBin, compileArgs, { timeout: 30_000 });
+      await execFileAsync(toolchain.kotlincBin, compileArgs, { timeout: 60_000 });
     } catch (err) {
       return {
         success: false,
@@ -277,6 +325,10 @@ async function main() {
   console.log(`Full JSON report written to: ${relative(rootDir, opts.out)}`);
 
   if (counts.kotlincError > 0) {
+    process.exitCode = 1;
+  } else if (!opts.dir && (report.badCount > 0 || counts.epikRejected > 0)) {
+    process.exitCode = 1;
+  } else if (opts.failOnBad && report.badCount > 0) {
     process.exitCode = 1;
   }
 }

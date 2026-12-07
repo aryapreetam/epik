@@ -21,6 +21,9 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
   let output = '';
   let diagnostics: ExecutionResult['diagnostics'] = [];
   let unsupportedFeatures: string[] = [];
+  const timeoutMs = Math.min(2500, Math.max(1, options.timeoutMs ?? 2500));
+  let settled = false;
+  let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const compiled = compileKotlin(source);
     diagnostics = compiled.diagnostics;
@@ -40,18 +43,30 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
       };
     }
     const runtime = createExecutionRuntime(chunk => {
+      if (settled) return;
       if (output.length + chunk.length > 1_000_000) throw new Error('Output limit exceeded (1 MB)');
       output += chunk;
       options.onStdout?.(chunk);
     });
-    const deadline = performance.now() + Math.min(2500, Math.max(1, options.timeoutMs ?? 2500));
+    const deadline = performance.now() + timeoutMs;
     let ticks = 0;
-    const tick = () => { if ((ticks++ & 1023) === 0 && performance.now() >= deadline) throw new Error('Time Limit Exceeded: 2500ms execution watchdog'); };
+    const tick = () => {
+      if ((ticks++ & 1023) === 0 && performance.now() >= deadline) {
+        throw new Error(`Time Limit Exceeded: ${timeoutMs}ms execution watchdog`);
+      }
+    };
     const run = new Function('$R', '$tick', compiled.javascript);
-    await run(runtime, tick);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      watchdogTimer = setTimeout(() => {
+        reject(new Error(`Time Limit Exceeded: ${timeoutMs}ms execution watchdog`));
+      }, timeoutMs);
+    });
+    await Promise.race([Promise.resolve(run(runtime, tick)), timeoutPromise]);
+    settled = true;
     const totalTimeMs = performance.now() - start;
     return { success: true, output, compileTimeMs, runTimeMs: totalTimeMs - compileTimeMs, totalTimeMs, diagnostics, runner: 'epik' };
   } catch (error) {
+    settled = true;
     const totalTimeMs = performance.now() - start;
     return {
       success: false,
@@ -64,5 +79,8 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
       error: error instanceof Error ? error.message : String(error),
       runner: 'epik',
     };
+  } finally {
+    settled = true;
+    if (watchdogTimer !== undefined) clearTimeout(watchdogTimer);
   }
 }

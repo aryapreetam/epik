@@ -38,6 +38,9 @@ theme:
 
 plugins:
   - search
+  - blog:
+      archive: false
+      categories: false
 
 extra_css:
   - stylesheets/extra.css
@@ -74,5 +77,7 @@ nav:
   - Reference:
       - Architecture & Trade-Offs: reference/architecture.md
       - Language Support: reference/language-support.md
+      - Conformance Matrix: reference/conformance.md
       - Benchmarks: reference/benchmarks.md
       - Licensing & Notices: reference/licensing.md
+  - Blog: blog/index.md

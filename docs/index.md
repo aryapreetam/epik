@@ -17,7 +17,7 @@
 </p>
 
 <p align="center" markdown="1">
-[**Playground**](./playground/) | [**Embed Guide**](getting-started/embed.md) | [**Engine API**](getting-started/engine.md) | [**Examples**](examples.md)
+[**Playground**](./playground/) | [**Embed Guide**](getting-started/embed.md) | [**Engine API**](getting-started/engine.md) | [**Examples**](examples.md) | [**Conformance**](reference/conformance.md) | [**Blog**](blog/index.md)
 </p>
 
 ---
@@ -108,6 +108,9 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
 
     See the [Engine API Guide](getting-started/engine.md).
 
+    !!! note "Pre-release workspace packages (`0.0.1`)"
+        `@epik-js/*` ESM packages are currently versioned `0.0.1` inside this repository and have not yet been published to public npm. Use the browser Script Tag / CDN above or build workspace packages locally with `pnpm build:packages`.
+
 === "Browser Worker Runner"
 
     Keep the Kotlin runtime off the main UI thread by importing the `/runner` subpath:
@@ -129,3 +132,5 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
 - [Online Playground](./playground/) — Full-screen Kotlin editor with `#code=` shareable URLs and an `Epik Local` / `JetBrains API` engine switcher.
 - [Architecture & Trade-Offs](reference/architecture.md) — Compilation pipeline, bundle split, and limitations vs. `kotlinc`.
 - [Language Support](reference/language-support.md) — Supported Kotlin features and known gaps.
+- [Conformance Matrix](reference/conformance.md) — Auto-generated `kotlinc 2.1.20` differential parity and upstream `codegen/box` breakdown.
+- [Introducing Epik (Blog)](blog/posts/introducing-epik.md) — Why I built Epik for Kotlin practice, interactive examples, the Playground, and `<epik-kotlin>` embeds.

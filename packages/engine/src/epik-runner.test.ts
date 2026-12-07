@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { executeKotlin } from './compiler/index.ts';
 import { EpikRunner } from './epik-runner.ts';
 
 class TestWorker {
@@ -171,5 +172,44 @@ describe('EpikRunner warm worker pool', () => {
     runner.terminate();
     expect((await first).error).toBe('Execution cancelled');
     expect((await second).error).toBe('Execution cancelled');
+  });
+
+  it('settles overlapping warm-worker runs cleanly on sibling timeout without cancelling runIsolated', async () => {
+    const runner = new EpikRunner();
+    const first = runner.run('fun main() {}', { timeoutMs: 200 });
+    const second = runner.run('fun main() {}', { timeoutMs: 2000 });
+    const isolated = runner.runIsolated('fun main() {}', { timeoutMs: 2000 });
+
+    await vi.advanceTimersByTimeAsync(200);
+    const res1 = await first;
+    const res2 = await second;
+    expect(res1.success).toBe(false);
+    expect(res1.error).toContain('Terminated after 200ms');
+    expect(res2.success).toBe(false);
+    expect(res2.error).toContain('shared worker terminated');
+
+    const isolatedWorker = TestWorker.instances[1];
+    const isoReq = isolatedWorker.postMessage.mock.calls[0][0];
+    isolatedWorker.dispatchMessage({
+      id: isoReq.id,
+      type: 'result',
+      result: { success: true, output: 'iso-ok', compileTimeMs: 1, runTimeMs: 1, totalTimeMs: 2, diagnostics: [], runner: 'epik' },
+    });
+    expect((await isolated).output).toBe('iso-ok');
+  });
+
+  it('enforces async timeoutMs in executeKotlin when a coroutine suspends past deadline', async () => {
+    vi.useRealTimers();
+    const res = await executeKotlin(
+      `import kotlinx.coroutines.*
+fun main() = runBlocking {
+  delay(400L)
+  println("late")
+}`,
+      { timeoutMs: 40 }
+    );
+    expect(res.success).toBe(false);
+    expect(res.error).toBe('Time Limit Exceeded: 40ms execution watchdog');
+    expect(res.output).toBe('');
   });
 });

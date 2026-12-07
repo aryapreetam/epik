@@ -1,6 +1,6 @@
 {
   "name": "@epik-js/embed",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Framework-agnostic <epik-kotlin> Web Component and auto-upgrader for running Kotlin in the browser with zero server round-trips.",
   "license": "Apache-2.0",
   "type": "module",
@@ -31,13 +31,17 @@
     "./worker": "./dist/epik-worker.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "vite build -c vite.worker.config.ts && vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": {
+  "devDependencies": {
     "@codemirror/commands": "^6.11.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",

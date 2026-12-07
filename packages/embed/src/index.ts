@@ -3,7 +3,7 @@ import { configureEpikEmbed, createEmbedWorker, getSharedRunnerAdapter, resolveW
 import { dedentCode, encodeShareHash } from './utils.ts';
 
 export { EpikKotlinElement, configureEpikEmbed, createEmbedWorker, getSharedRunnerAdapter, resolveWorkerUrl, dedentCode, encodeShareHash };
-export type { EmbedThemeMode } from './epik-kotlin-element.ts';
+export type { EmbedDiagnostic, EmbedExecutionResult, EmbedFallbackPolicy, EmbedIndentSize, EmbedRunOptions, EmbedRunnerAdapter, EmbedRunnerMode, EmbedThemeMode } from './types.ts';
 export type { EpikEmbedConfig } from './worker-loader.ts';
 
 export const EPIK_ELEMENT_TAG = 'epik-kotlin';

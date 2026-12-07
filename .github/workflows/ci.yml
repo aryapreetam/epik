@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, Build, Typecheck & Test
+    name: Lint, Build, Typecheck, Unit & E2E Tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -49,5 +49,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Unit & Benchmark Tests
+      - name: Unit, Contract & Benchmark Tests
         run: pnpm test
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Playwright E2E Verification
+        run: pnpm test:e2e
