@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeKotlin, analyzeProgram, type AnalysisResult } from './checker.ts';
-import { diagnostic, type Node } from './ast.ts';
-import { parseKotlin } from './parser.ts';
+import { analyzeKotlin, analyzeProgram, type AnalysisResult } from './checker.js';
+import { diagnostic, type Node } from './ast.js';
+import { parseKotlin } from './parser.js';
 
 function valid(source: string): AnalysisResult {
   const result = analyzeKotlin(source);
@@ -397,20 +397,11 @@ describe('unsupported feature diagnostics (Phase 2A)', () => {
     expectUnsupported('import java.util.Collections\nfun main() {}', 'jvm-platform-api');
     expectUnsupported('@file:Suppress("UNUSED")\nfun main() {}', 'annotations');
     expectUnsupported('value class Meter(val n: Int)', 'inline-class');
-    expectUnsupported('class Outer { inner class Inner }', 'inner-class');
-    expectUnsupported('class C { companion object { fun ok() = 1 } }', 'companion-object');
-    expectUnsupported('class C { init { println(1) } }', 'init-block');
-    expectUnsupported('interface I { fun f(): Int }', 'interface-declaration');
-    expectUnsupported('data class P(val x: Int) { operator fun plus(o: P) = P(x + o.x) }', 'operator-overloading');
-    expectUnsupported('fun <T> List<T>.second() = this[1]', 'extension-function');
-    expectUnsupported('fun sum(vararg xs: Int) = xs.size', 'vararg-parameter');
-    expectUnsupported('fun take(xs: IntArray) {}\nfun main() { val a = intArrayOf(1); take(*a) }', 'spread-operator');
     expectUnsupported('class Holder { lateinit var name: String }', 'lateinit-property');
-    expectUnsupported('tailrec fun down(n: Int): Int = if (n <= 0) 0 else down(n - 1)', 'tailrec-optimization');
     expectUnsupported('class MyEx : Exception("boom")', 'subclass-builtin');
     expectUnsupported('fun checkCast(x: Any) = x as Array<Int>', 'reified-array-cast');
     expectUnsupported('fun badRange() = 1.0..2.0', 'comparable-range');
-    expectUnsupported('fun main() { run { return } }', 'non-local-return');
+    expectUnsupported('fun main() { sequence { yield(1); return } }', 'non-local-return');
     expectUnsupported('fun main() { while (true) { listOf(1).forEach { break } } }', 'non-local-break-continue');
     expectUnsupported('fun checkBig(x: Any) = x is BigInteger', 'unsupported-stdlib-type');
   });
@@ -431,5 +422,153 @@ describe('unsupported feature diagnostics (Phase 2A)', () => {
 
   it('continues accepting valid labeled return@forEach cleanly', () => {
     valid('fun main() { listOf(1, 2, 3).forEach { if (it == 2) return@forEach; println(it) } }');
+  });
+
+  it('accepts Nothing expressions (return/throw/break/continue), post-guard null narrowing, and tailrec cleanly', () => {
+    valid(`
+      fun lookup(m: Map<String, Int>, key: String): Int {
+        val v = m[key] ?: return -1
+        return v + 1
+      }
+      fun guard(s: String?): Int {
+        if (s == null || s == "skip") return 0
+        return s.length
+      }
+      fun loopJump(xs: List<Int?>): Int {
+        var sum = 0
+        for (x in xs) {
+          val n = x ?: continue
+          if (n < 0) break
+          sum += n
+        }
+        return sum
+      }
+      tailrec fun sumTo(n: Long, acc: Long = 0L): Long =
+        if (n <= 0L) acc else sumTo(n - 1L, acc + n)
+      fun main() {
+        run { if (lookup(mapOf("a" to 10), "a") > 5) return }
+        println(guard("hi") + loopJump(listOf(1, null, 2, -1, 9)) + sumTo(100L).toInt())
+      }
+    `);
+  });
+
+  it('accepts companion objects, init blocks, secondary constructors, interfaces, inner classes, object expressions, and lambda destructuring', () => {
+    valid(`
+      interface Describable {
+        val label: String
+        fun describe(): String = "desc=$label"
+      }
+      open class Base(val id: Int) : Describable {
+        override val label: String get() = "id:$id"
+        var log: String = ""
+        init { log += "init:$id;" }
+        constructor() : this(42) { log += "sec;" }
+        companion object Factory {
+          const val VERSION = 1
+          fun zero() = Base(0)
+        }
+      }
+      class Child(val name: String) : Base(7), Comparable<Child> {
+        inner class Tag(val prefix: String) {
+          fun render() = "$prefix:$name:$id"
+        }
+        override fun describe(): String = super.describe() + ":$name"
+        override fun compareTo(other: Child): Int = name.compareTo(other.name)
+      }
+      fun main() {
+        val b = Base()
+        val c = Child("alpha")
+        val cmp = object : Comparable<Child> {
+          override fun compareTo(other: Child) = 0
+        }
+        val m = mapOf("k" to 1, "v" to 2)
+        val pairs = m.map { (k, v) -> "$k=$v" }
+        val pq = PriorityQueue<Child>(object : Comparator<Child> {
+          override fun compare(a: Child, b: Child) = a.name.compareTo(b.name)
+        })
+        pq.add(c)
+        println("\${b.log}|\${Base.VERSION}|\${Base.zero().id}|\${c.Tag("t").render()}|\${pairs.size}|\${cmp is Comparable}")
+      }
+    `);
+  });
+
+  it('supports operator overloading, extensions, vararg, spread, and non-reified inline functions', () => {
+    valid(`data class P(val x: Int) {
+  operator fun plus(o: P) = P(x + o.x)
+  operator fun get(i: Int) = x + i
+}
+fun <T> List<T>.second(): T = this[1]
+fun sum(vararg xs: Int) = xs.sum()
+inline fun repeatTwice(f: () -> Unit) { f(); f() }
+fun main(): Int {
+  val p = P(1) + P(2)
+  val a = intArrayOf(1, 2)
+  repeatTwice { return p[0] + sum(*a, 3) + listOf("x", "y").second().length }
+  return 0
+}`);
+    locatedError(
+      "fun take(xs: IntArray) {}\nfun main() { val a = intArrayOf(1); take(*«a») }",
+      "The spread operator ('*') can only be applied to a 'vararg' parameter",
+    );
+    locatedError(
+      'inline fun runCross(crossinline f: () -> Unit) { f() }\nfun main() { runCross { «return» } }',
+      "'return' is not allowed here",
+    );
+  });
+
+  it('supports exhaustive sealed/enum when and subtype LUB inference', () => {
+    valid(`sealed interface Shape
+data class Circle(val r: Int) : Shape
+data class Rect(val w: Int, val h: Int) : Shape
+data object Dot : Shape
+
+enum class Color { RED, GREEN, BLUE }
+
+sealed class Node {
+  data class Leaf(val v: Int) : Node()
+  sealed class Branch : Node()
+  data class PairNode(val a: Node, val b: Node) : Branch()
+  data object Nil : Branch()
+}
+
+fun area(s: Shape): Int = when (s) {
+  is Circle -> s.r * s.r
+  is Rect -> s.w * s.h
+  Dot -> 1
+}
+
+fun code(c: Color): Int = when (c) {
+  Color.RED -> 1
+  Color.GREEN -> 2
+  Color.BLUE -> 3
+}
+
+fun evalNode(n: Node?): Int = when (n) {
+  is Node.Leaf -> n.v
+  is Node.PairNode -> evalNode(n.a) + evalNode(n.b)
+  Node.Nil -> 0
+  null -> -1
+}
+
+fun pick(flag: Boolean): Shape = if (flag) Circle(2) else Dot
+fun items(): List<Shape> = listOf(Circle(1), Rect(2, 3), Dot)
+`);
+    locatedError(
+      `sealed class S
+class A : S()
+class B : S()
+fun f(s: S): Int = «when (s) {
+  is A -> 1
+}»`,
+      'Type mismatch: inferred type is Any but Int was expected',
+    );
+    locatedError(
+      `enum class E { ONE, TWO }
+fun f(e: E?): Int = «when (e) {
+  E.ONE -> 1
+  E.TWO -> 2
+}»`,
+      'Type mismatch: inferred type is Any but Int was expected',
+    );
   });
 });

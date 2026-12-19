@@ -31,6 +31,7 @@ export interface EmbedExecutionResult {
 export interface EmbedRunOptions {
   timeoutMs?: number;
   filename?: string;
+  stdin?: string;
   onStdout?: (chunk: string) => void;
   fallback?: EmbedFallbackPolicy;
 }

@@ -208,6 +208,44 @@ export const EMBED_CSS = `
     overflow: auto;
   }
 
+  .epik-stdin-panel {
+    border-top: 1px solid var(--_epik-border);
+    background: var(--_epik-surface-subtle);
+    padding: 8px 12px;
+  }
+
+  .epik-stdin-panel[hidden] {
+    display: none;
+  }
+
+  .epik-stdin-label {
+    display: block;
+    margin-bottom: 4px;
+    font-family: var(--_epik-font-mono);
+    font-size: 11px;
+    color: var(--_epik-muted);
+  }
+
+  .epik-stdin-input {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    min-height: 44px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--_epik-border);
+    background: var(--_epik-bg);
+    color: var(--_epik-fg);
+    font-family: var(--_epik-font-mono);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .epik-stdin-input:focus {
+    outline: 1px solid var(--_epik-accent);
+    border-color: var(--_epik-accent);
+  }
+
   .epik-output-panel {
     border-top: 1px solid var(--_epik-border);
     background: var(--_epik-surface-subtle);

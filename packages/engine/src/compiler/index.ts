@@ -1,9 +1,9 @@
-import type { ExecutionResult } from '../types.ts';
-import { analyzeKotlin } from './checker.ts';
-import { CodeGenerator } from './codegen.ts';
-import { createExecutionRuntime } from './execution-runtime.ts';
-export { analyzeKotlin } from './checker.ts';
-export type { AnalysisResult, SymbolInfo } from './checker.ts';
+import type { ExecutionResult } from '../types.js';
+import { analyzeKotlin } from './checker.js';
+import { CodeGenerator } from './codegen.js';
+import { createExecutionRuntime } from './execution-runtime.js';
+export { analyzeKotlin } from './checker.js';
+export type { AnalysisResult, SymbolInfo } from './checker.js';
 
 export function compileKotlin(source: string) {
   const analysis = analyzeKotlin(source);
@@ -11,11 +11,34 @@ export function compileKotlin(source: string) {
     ...analysis,
     javascript: analysis.diagnostics.some(d => d.severity === 'error')
       ? ''
-      : new CodeGenerator(analysis.expressionTypes, analysis.implicitMembers, analysis.callParamNames, analysis.whenBranchSubjectTypes).generate(analysis.program),
+      : new CodeGenerator(
+          analysis.expressionTypes,
+          analysis.implicitMembers,
+          analysis.callParamNames,
+          analysis.whenBranchSubjectTypes,
+          analysis.companionImplicitMembers,
+          analysis.callCtorIndices,
+          analysis.implicitMemberDepths,
+          analysis.inheritedDefaults,
+          analysis.privateTargets,
+          analysis.inheritedBridges,
+          analysis.resolvedExtensions,
+          analysis.varargCalls,
+          analysis.assignOpNodes,
+          analysis.invokeCalls,
+          analysis.inlineLambdaArgs,
+          analysis.erasedCastTargets,
+          analysis.indexSetExtensions,
+          analysis.indexSetOverloads,
+          analysis.forIteratorOps,
+          analysis.overloadKeys,
+          analysis.resolvedOverloads,
+          analysis.extImplicitMembers,
+        ).generate(analysis.program),
   };
 }
 
-export async function executeKotlin(source: string, options: { timeoutMs?: number; onStdout?: (chunk: string) => void } = {}): Promise<ExecutionResult> {
+export async function executeKotlin(source: string, options: { timeoutMs?: number; stdin?: string; onStdout?: (chunk: string) => void } = {}): Promise<ExecutionResult> {
   const start = performance.now();
   let compileTimeMs = 0;
   let output = '';
@@ -47,7 +70,7 @@ export async function executeKotlin(source: string, options: { timeoutMs?: numbe
       if (output.length + chunk.length > 1_000_000) throw new Error('Output limit exceeded (1 MB)');
       output += chunk;
       options.onStdout?.(chunk);
-    });
+    }, options.stdin);
     const deadline = performance.now() + timeoutMs;
     let ticks = 0;
     const tick = () => {

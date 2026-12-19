@@ -1,4 +1,4 @@
-import type { Diagnostic, ExecutionResult, KotlinRunner, RunOptions } from './types.ts';
+import type { Diagnostic, ExecutionResult, KotlinRunner, RunOptions } from './types.js';
 
 export const DEFAULT_JETBRAINS_ENDPOINT = 'https://api.kotlinlang.org/api/2.1.20/compiler/run';
 

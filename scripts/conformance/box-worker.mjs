@@ -9,6 +9,8 @@ const { compileKotlin, executeKotlin } = await import(enginePath);
 
 const SENTINEL = '__EPIK_BOX_RESULT__=';
 
+parentPort?.postMessage({ type: 'ready' });
+
 parentPort?.on('message', async (task) => {
   const { id, source, timeoutMs = 400 } = task;
   const start = performance.now();

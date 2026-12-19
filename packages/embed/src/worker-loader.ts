@@ -1,5 +1,5 @@
 import { ApiRunner, EpikRunner, RunnerAdapter } from '@epik-js/engine/runner';
-import type { EmbedRunnerAdapter } from './types.ts';
+import type { EmbedRunnerAdapter } from './types.js';
 
 export interface EpikEmbedConfig {
   workerUrl?: string;

@@ -2,6 +2,9 @@
 
 `@epik-js/engine` contains Epik's Kotlin compiler, semantic analyzer, `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` runtime bridge, Web Worker runner, and optional JetBrains remote API runner. It has no UI or DOM framework dependencies.
 
+!!! note "Pre-release workspace package (`0.0.1`)"
+    `@epik-js/engine` is currently available in this monorepo (`pnpm build:packages`) and has not yet been published to public npm. For zero-install web pages today, use the `<epik-kotlin>` CDN bundle in the [Embed Widget Guide](./embed.md).
+
 ## Subpath Exports
 
 Entry points are split so browser UIs do not bundle the Kotlin stdlib runtime onto the main thread:
@@ -9,8 +12,8 @@ Entry points are split so browser UIs do not bundle the Kotlin stdlib runtime on
 | Subpath | Contents | Includes Kotlin Runtime? | Measured Built Size |
 | :--- | :--- | :--- | :--- |
 | `@epik-js/engine` | `compileKotlin`, `executeKotlin`, `analyzeKotlin`, runners, benchmarks | Yes (`dependencies`) | Full package entry (Node or Worker) |
-| `@epik-js/engine/analyzer` | `analyzeKotlin`, `parseKotlin`, `tokenize`, AST & diagnostic types | No | 89.5 KB raw / 21.8 KB gzip |
-| `@epik-js/engine/runner` | `EpikRunner`, `ApiRunner`, `RunnerAdapter`, types | No | 14.2 KB raw / 4.3 KB gzip |
+| `@epik-js/engine/analyzer` | `analyzeKotlin`, `parseKotlin`, `tokenize`, AST & diagnostic types | No | 143.3 KB raw / 34.3 KB gzip |
+| `@epik-js/engine/runner` | `EpikRunner`, `ApiRunner`, `RunnerAdapter`, types | No | 14.3 KB raw / 4.4 KB gzip |
 | `@epik-js/engine/worker` | `registerEpikWorker` Web Worker handler | Yes | Bundled into worker target |
 
 ---
@@ -30,10 +33,11 @@ const compiled = compileKotlin(`
 console.log(compiled.diagnostics); // []
 console.log(compiled.javascript);  // Emitted JS targeting $R runtime
 
-// 2. Compile and execute with streaming stdout and a watchdog timeout
+// 2. Compile and execute with optional stdin, streaming stdout, and a watchdog timeout
 const result = await executeKotlin(
   `fun main() { repeat(3) { println("tick $it") } }`,
   {
+    stdin: 'optional line 1\noptional line 2',
     timeoutMs: 2500,
     onStdout: (chunk) => process.stdout.write(chunk),
   }

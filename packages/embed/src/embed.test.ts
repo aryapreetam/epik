@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dedentCode, encodeShareHash } from './utils.ts';
-import { resolveWorkerUrl } from './worker-loader.ts';
+import { dedentCode, encodeShareHash } from './utils.js';
+import { resolveWorkerUrl } from './worker-loader.js';
 
 describe('@epik-js/embed utilities', () => {
   it('dedents indented inline HTML/Markdown Kotlin blocks cleanly', () => {

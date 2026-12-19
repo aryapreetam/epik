@@ -1,4 +1,4 @@
-import { diagnostic, type Argument, type Node, type Parameter, type Program, type Span, type Token } from './ast.ts';
+import { diagnostic, type AccessorDecl, type Argument, type Node, type Parameter, type Program, type Span, type SuperType, type Token } from './ast.js';
 
 class ParseError extends Error {
   readonly token: Token;
@@ -114,24 +114,38 @@ export class KotlinParser {
     while (!this.at(')') && this.current.kind !== 'eof') {
       let name: string | undefined;
       if (this.current.kind === 'id' && this.tokens[this.pos + 1].text === '=') { name = this.take().text; this.take(); }
-      args.push({ name, value: this.expression(2) }); this.lines(); if (!this.match(',')) break; this.lines();
+      this.lines();
+      const spread = this.match('*');
+      args.push({ name, value: this.expression(2), ...(spread ? { spread: true } : {}) }); this.lines(); if (!this.match(',')) break; this.lines();
     }
     this.expect(')');
     return args;
   }
-  private scanTypeParams(allowReified: boolean) {
-    if (!this.match('<')) return;
-    let depth = 1;
-    while (depth > 0 && this.current.kind !== 'eof') {
-      const tok = this.take();
-      if (tok.text === '<') depth++;
-      else if (tok.text === '>') depth--;
-      else if (allowReified && tok.text === 'reified') {
-        this.reportUnsupported(tok, 'reified-type-parameter', "Reified type parameters ('reified') are not supported in Epik local execution");
-      } else if (tok.text === 'in' || tok.text === 'out') {
-        this.reportUnsupported(tok, 'variance-projection', `Generic variance modifier ('${tok.text}') is not yet supported in Epik local execution`);
+  private parseTypeParams(allowReified: boolean): { names: string[]; bounds: Record<string, string> } {
+    if (!this.match('<')) return { names: [], bounds: {} };
+    const names: string[] = [];
+    const bounds: Record<string, string> = {};
+    do {
+      this.lines();
+      while (this.at('reified') || this.at('in') || this.at('out')) {
+        const tok = this.take();
+        if (allowReified && tok.text === 'reified') {
+          this.reportUnsupported(tok, 'reified-type-parameter', "Reified type parameters ('reified') are not supported in Epik local execution");
+        } else if (tok.text === 'in' || tok.text === 'out') {
+          this.reportUnsupported(tok, 'variance-projection', `Generic variance modifier ('${tok.text}') is not yet supported in Epik local execution`);
+        }
       }
-    }
+      if (this.at('>')) break;
+      const name = this.name();
+      names.push(name);
+      if (this.match(':')) bounds[name] = this.type();
+      this.lines();
+    } while (this.match(','));
+    this.expect('>');
+    return { names, bounds };
+  }
+  private scanTypeParams(allowReified: boolean) {
+    this.parseTypeParams(allowReified);
   }
   private checkImport(start: number) {
     const parts: string[] = [];
@@ -163,10 +177,23 @@ export class KotlinParser {
     }
     this.reportUnsupported(span, 'external-import', `Import '${path}' is not supported in Epik local execution`);
   }
+  private parseReturn(start: number, inExpression: boolean): Node {
+    const label = this.match('@') ? this.name() : undefined;
+    const stops = inExpression ? ['\n', ';', '}', ')', ',', ']', '<eof>'] : ['\n', ';', '}', '<eof>'];
+    const value = stops.includes(this.current.text) ? undefined : this.expression();
+    return { kind: 'return', value, label, start, end: this.previous.end };
+  }
+  private parseJump(tok: Token, start: number): Node {
+    if (this.match('@')) {
+      const lbl = this.name();
+      this.reportUnsupported({ start, end: this.previous.end }, 'labeled-loop', `Labeled jump '${tok.text}@${lbl}' is not yet supported in Epik local execution`);
+    }
+    return { kind: tok.text as 'break' | 'continue', start, end: this.previous.end };
+  }
   private skipLine(): void {
     while (this.current.kind !== 'newline' && this.current.text !== ';' && this.current.kind !== 'eof') this.take();
   }
-  private statement(inClass = false): Node {
+  private statement(inClass = false, inInterface = false): Node {
     this.lines();
     const start = this.current.start;
     if (this.current.kind === 'id' && !['return', 'break', 'continue'].includes(this.current.text) && this.tokens[this.pos + 1]?.text === '@') {
@@ -179,7 +206,7 @@ export class KotlinParser {
         return { kind: 'block', statements: [], start: labelTok.start, end: this.previous.end };
       }
       this.reportUnsupported({ start: labelTok.start, end: this.previous.end }, 'labeled-loop', `Statement label '${labelTok.text}@' is not yet supported in Epik local execution`);
-      return this.statement(inClass);
+      return this.statement(inClass, inInterface);
     }
     if (this.match('@')) {
       const nameTok = this.current.kind === 'id' ? this.take() : this.current;
@@ -197,37 +224,17 @@ export class KotlinParser {
       return { kind: 'block', statements: [], start, end: this.previous.end };
     }
     if (inClass && this.at('init') && this.tokens[this.pos + 1]?.text === '{') {
-      this.take(); this.skipBalanced('{', '}');
-      this.reportUnsupported({ start, end: this.previous.end }, 'init-block', "Class 'init' initializer blocks are not yet supported in Epik local execution");
-      return { kind: 'block', statements: [], start, end: this.previous.end };
-    }
-    if (inClass && this.at('constructor') && this.tokens[this.pos + 1]?.text === '(') {
-      this.take(); this.skipBalanced('(', ')');
-      this.lines();
-      if (this.match(':')) {
-        while (this.current.kind !== 'newline' && !this.at('{') && this.current.kind !== 'eof') this.take();
-      }
-      this.lines();
-      if (this.at('{')) this.skipBalanced('{', '}');
-      this.reportUnsupported({ start, end: this.previous.end }, 'secondary-constructor', 'Secondary constructors are not yet supported in Epik local execution');
-      return { kind: 'block', statements: [], start, end: this.previous.end };
-    }
-    if (this.at('companion') && this.tokens[this.pos + 1]?.text === 'object') {
-      this.take(); this.take();
-      if (this.current.kind === 'id' && !this.at('{') && !this.at(':')) this.take();
-      if (this.match(':')) { while (!this.at('{') && this.current.kind !== 'newline' && this.current.kind !== 'eof') this.take(); }
-      this.lines();
-      if (this.at('{')) this.skipBalanced('{', '}');
-      this.reportUnsupported({ start, end: this.previous.end }, 'companion-object', "Companion objects ('companion object') are not yet supported in Epik local execution");
-      return { kind: 'block', statements: [], start, end: this.previous.end };
+      this.take();
+      const body = this.block();
+      return { kind: 'init', body, start, end: body.end };
     }
     if (this.match('typealias')) {
       while (this.current.kind !== 'newline' && this.current.text !== ';' && this.current.kind !== 'eof') this.take();
       this.reportUnsupported({ start, end: this.previous.end }, 'typealias', "Type aliases ('typealias') are not yet supported in Epik local execution");
       return { kind: 'block', statements: [], start, end: this.previous.end };
     }
-    const modifierSet = new Set(['suspend', 'data', 'sealed', 'enum', 'open', 'override', 'private', 'public', 'internal', 'protected', 'inline', 'value', 'inner', 'tailrec', 'operator', 'abstract', 'const', 'lateinit', 'expect', 'actual', 'external', 'annotation', 'infix']);
-    const declFollow = new Set(['fun', 'class', 'object', 'interface', 'val', 'var', ...modifierSet]);
+    const modifierSet = new Set(['suspend', 'data', 'sealed', 'enum', 'open', 'override', 'private', 'public', 'internal', 'protected', 'inline', 'value', 'inner', 'tailrec', 'operator', 'abstract', 'const', 'lateinit', 'companion', 'expect', 'actual', 'external', 'annotation', 'infix']);
+    const declFollow = new Set(['fun', 'class', 'object', 'interface', 'val', 'var', 'constructor', ...modifierSet]);
     const modifiers: string[] = [];
     while (modifierSet.has(this.current.text)) {
       let look = this.pos + 1;
@@ -237,18 +244,9 @@ export class KotlinParser {
       modifiers.push(this.take().text);
       this.lines();
     }
-    if (this.match('interface')) {
-      if (this.current.kind === 'id') this.take();
-      if (this.at('<')) this.skipBalanced('<', '>');
-      if (this.match(':')) { while (!this.at('{') && this.current.kind !== 'newline' && this.current.kind !== 'eof') this.take(); }
-      this.lines();
-      if (this.at('{')) this.skipBalanced('{', '}');
-      this.reportUnsupported({ start, end: this.previous.end }, 'interface-declaration', "Interfaces ('interface') are not yet supported in Epik local execution");
-      return { kind: 'block', statements: [], start, end: this.previous.end };
-    }
     if (modifiers.some(m => ['expect', 'actual', 'external', 'annotation'].includes(m))) {
       const mod = modifiers.find(m => ['expect', 'actual', 'external', 'annotation'].includes(m))!;
-      if (this.at('class') || this.at('object') || this.at('fun')) {
+      if (this.at('class') || this.at('object') || this.at('interface') || this.at('fun')) {
         this.take();
         if (this.current.kind === 'id') this.take();
         if (this.at('(')) this.skipBalanced('(', ')');
@@ -258,10 +256,26 @@ export class KotlinParser {
       this.reportUnsupported({ start, end: this.previous.end }, 'platform-modifier', `Modifier '${mod}' is not supported in Epik local execution`);
       return { kind: 'block', statements: [], start, end: this.previous.end };
     }
-    if (this.match('fun')) return this.functionDeclaration(start, modifiers);
-    if (this.at('class') || this.at('object')) {
-      if (modifiers.includes('value') || modifiers.includes('inline') || modifiers.includes('inner')) {
-        const isInner = modifiers.includes('inner');
+    if (inClass && this.at('constructor') && this.tokens[this.pos + 1]?.text === '(') {
+      this.take();
+      const params = this.parameters();
+      this.lines();
+      let delegateKind: 'this' | 'super' | undefined;
+      let delegateArgs: Argument[] = [];
+      if (this.match(':')) {
+        this.lines();
+        if (this.at('this') || this.at('super')) {
+          delegateKind = this.take().text as 'this' | 'super';
+          delegateArgs = this.callArgs();
+        }
+      }
+      this.lines();
+      const body = this.at('{') ? this.block() : undefined;
+      return { kind: 'constructor', params, delegateKind, delegateArgs, body, start, end: this.previous.end };
+    }
+    if (this.match('fun')) return this.functionDeclaration(start, modifiers, inClass, inInterface);
+    if (this.at('class') || this.at('object') || this.at('interface')) {
+      if ((modifiers.includes('value') || modifiers.includes('inline')) && this.at('class')) {
         this.take();
         if (this.current.kind === 'id') this.take();
         if (this.at('<')) this.skipBalanced('<', '>');
@@ -269,11 +283,7 @@ export class KotlinParser {
         if (this.match(':')) { while (!this.at('{') && this.current.kind !== 'newline' && this.current.kind !== 'eof') this.take(); }
         this.lines();
         if (this.at('{')) this.skipBalanced('{', '}');
-        this.reportUnsupported(
-          { start, end: this.previous.end },
-          isInner ? 'inner-class' : 'inline-class',
-          isInner ? "Inner classes ('inner class') are not yet supported in Epik local execution" : 'Value / inline classes are not yet supported in Epik local execution',
-        );
+        this.reportUnsupported({ start, end: this.previous.end }, 'inline-class', 'Value / inline classes are not yet supported in Epik local execution');
         return { kind: 'block', statements: [], start, end: this.previous.end };
       }
       return this.classDeclaration(start, modifiers);
@@ -291,7 +301,46 @@ export class KotlinParser {
         return { kind: 'variable', names, destructured, declaredType, mutable, init: undefined, start, end: delegated.end };
       }
       const init = this.match('=') ? this.expression() : undefined;
-      return { kind: 'variable', names, destructured, declaredType, mutable, ...(modifiers.includes('const') ? { isConst: true } : {}), init, start, end: this.previous.end };
+      let getter: AccessorDecl | undefined;
+      let setter: AccessorDecl | undefined;
+      if (inClass && !destructured) {
+        for (let pass = 0; pass < 2; pass++) {
+          const savedAcc = this.pos;
+          this.lines();
+          if (this.at('get') && this.tokens[this.pos + 1]?.text === '(' && this.tokens[this.pos + 2]?.text === ')') {
+            this.take(); this.take(); this.take(); this.lines();
+            const expressionBody = this.match('=');
+            if (!expressionBody && !this.at('{')) { this.pos = savedAcc; break; }
+            const body = expressionBody ? this.expression() : this.block();
+            getter = { body, expressionBody };
+          } else if (mutable && this.at('set') && this.tokens[this.pos + 1]?.text === '(') {
+            this.take(); this.take();
+            if (this.current.kind !== 'id') { this.pos = savedAcc; break; }
+            const param = this.take().text;
+            if (!this.match(')')) { this.pos = savedAcc; break; }
+            this.lines();
+            const expressionBody = this.match('=');
+            if (!expressionBody && !this.at('{')) { this.pos = savedAcc; break; }
+            const body = expressionBody ? this.expression() : this.block();
+            setter = { param, body, expressionBody };
+          } else {
+            this.pos = savedAcc;
+            break;
+          }
+        }
+      }
+      const isAbstract = modifiers.includes('abstract') || (inInterface && !init && !getter);
+      return {
+        kind: 'variable', names, destructured, declaredType, mutable,
+        ...(modifiers.includes('const') ? { isConst: true } : {}),
+        ...(isAbstract ? { isAbstract: true } : {}),
+        ...(modifiers.includes('override') ? { isOverride: true } : {}),
+        ...(modifiers.includes('open') ? { isOpen: true } : {}),
+        ...(modifiers.includes('private') ? { isPrivate: true } : {}),
+        ...(getter ? { getter } : {}),
+        ...(setter ? { setter } : {}),
+        init, start, end: this.previous.end,
+      };
     }
     if (this.match('for')) {
       this.expect('('); this.lines(); const { names, destructured } = this.names(); this.expect('in');
@@ -306,19 +355,8 @@ export class KotlinParser {
       const body = this.body(); this.lines(); this.expect('while'); this.expect('('); const condition = this.expression(); this.expect(')');
       return { kind: 'while', condition, body, doWhile: true, start, end: this.previous.end };
     }
-    if (this.match('return')) {
-      const label = this.match('@') ? this.name() : undefined;
-      const value = ['\n', ';', '}', '<eof>'].includes(this.current.text) ? undefined : this.expression();
-      return { kind: 'return', value, label, start, end: this.previous.end };
-    }
-    if (this.at('break') || this.at('continue')) {
-      const tok = this.take();
-      if (this.match('@')) {
-        const lbl = this.name();
-        this.reportUnsupported({ start, end: this.previous.end }, 'labeled-loop', `Labeled jump '${tok.text}@${lbl}' is not yet supported in Epik local execution`);
-      }
-      return { kind: tok.text as 'break' | 'continue', start, end: this.previous.end };
-    }
+    if (this.match('return')) return this.parseReturn(start, false);
+    if (this.at('break') || this.at('continue')) return this.parseJump(this.take(), start);
     if (this.match('throw')) { const value = this.expression(); return { kind: 'throw', value, start, end: value.end }; }
     if (this.at('{')) return this.block();
     if (modifiers.length) this.fail(`Unsupported declaration: ${modifiers.join(' ')}`);
@@ -330,12 +368,12 @@ export class KotlinParser {
     const finallyBody = this.match('finally') ? this.block() : undefined;
     return { kind: 'try', body, catches, finallyBody, start, end: this.previous.end };
   }
-  private statements(end: string, inClass = false): Node[] {
+  private statements(end: string, inClass = false, inInterface = false): Node[] {
     const nodes: Node[] = [];
     this.lines();
     while (!this.at(end) && this.current.kind !== 'eof') {
       const before = this.pos;
-      try { nodes.push(this.statement(inClass)); }
+      try { nodes.push(this.statement(inClass, inInterface)); }
       catch (error) {
         if (!(error instanceof ParseError)) throw error;
         this.program.diagnostics.push(diagnostic(this.program.source, error.token, error.message));
@@ -349,7 +387,13 @@ export class KotlinParser {
   private names(): { names: string[]; destructured: boolean } {
     if (!this.match('(')) return { names: [this.name()], destructured: false };
     const names: string[] = [];
-    do { this.lines(); names.push(this.name()); this.lines(); } while (this.match(','));
+    do {
+      this.lines();
+      const rawTok = this.current;
+      const nm = this.name();
+      names.push(nm === '_' && this.source[rawTok.start] !== '`' ? '$_skip' : nm);
+      this.lines();
+    } while (this.match(','));
     this.expect(')'); return { names, destructured: true };
   }
   private type(): string {
@@ -384,65 +428,157 @@ export class KotlinParser {
     this.lines(); const start = this.current.start;
     const property = this.at('val') || this.at('var') ? this.take().text as 'val' | 'var' : undefined;
     let vararg = false;
+    let noinline = false;
+    let crossinline = false;
     while (this.at('vararg') || this.at('crossinline') || this.at('noinline')) {
-      if (this.take().text === 'vararg') vararg = true;
+      const mod = this.take().text;
+      if (mod === 'vararg') vararg = true;
+      else if (mod === 'noinline') noinline = true;
+      else if (mod === 'crossinline') crossinline = true;
     }
     const name = this.name(); this.expect(':'); const type = this.type();
     const defaultValue = this.match('=') ? this.expression(2) : undefined;
-    return { name, type, property, defaultValue, ...(vararg ? { vararg: true } : {}), start, end: this.previous.end };
+    return {
+      name, type, property, defaultValue,
+      ...(vararg ? { vararg: true } : {}),
+      ...(noinline ? { noinline: true } : {}),
+      ...(crossinline ? { crossinline: true } : {}),
+      start, end: this.previous.end,
+    };
   }
   private parameters() {
     this.expect('('); this.lines(); const params: Parameter[] = [];
     while (!this.at(')') && this.current.kind !== 'eof') { params.push(this.parameter()); this.lines(); if (!this.match(',')) break; this.lines(); }
     this.expect(')'); return params;
   }
-  private functionDeclaration(start: number, modifiers: string[]): Node {
-    this.scanTypeParams(true);
-    let name = this.name(); let receiver: string | undefined;
-    if (this.at('<')) {
-      const savedPos = this.pos;
-      this.skipBalanced('<', '>');
-      this.match('?');
-      if (this.at('.')) {
-        receiver = name; this.take(); name = this.name();
-      } else {
-        this.pos = savedPos;
+  private parseSuperTypes(): SuperType[] {
+    const supers: SuperType[] = [];
+    do {
+      this.lines();
+      const sStart = this.current.start;
+      const fullType = this.type();
+      const plain = fullType.replace(/\?$/, '').replace(/<.*>$/, '');
+      const parts = plain.split('.');
+      let callee: Node = { kind: 'identifier', name: parts[0], start: sStart, end: sStart + parts[0].length };
+      for (let i = 1; i < parts.length; i++) {
+        callee = { kind: 'member', object: callee, name: parts[i], safe: false, start: sStart, end: this.previous.end };
       }
-    } else if (this.at('?') && this.tokens[this.pos + 1]?.text === '.') {
-      receiver = `${name}?`; this.take(); this.take(); name = this.name();
-    } else if (this.match('.')) {
-      receiver = name; name = this.name();
+      if (this.at('(')) {
+        const args = this.callArgs();
+        supers.push({ type: fullType, node: { kind: 'call', callee, args, typeArgs: [], start: sStart, end: this.previous.end }, hasArgs: true, start: sStart, end: this.previous.end });
+      } else {
+        supers.push({ type: fullType, node: callee, hasArgs: false, start: sStart, end: this.previous.end });
+      }
+      if (this.match('by')) {
+        const del = this.expression(12, false);
+        this.reportUnsupported({ start: sStart, end: del.end }, 'class-delegation', "Class delegation ('by') is not yet supported in Epik local execution");
+      }
+      this.lines();
+    } while (this.match(','));
+    return supers;
+  }
+  private parseExtTypeArgs(): string | undefined {
+    if (!this.at('<')) return undefined;
+    const saved = this.pos;
+    try {
+      this.take();
+      const args: string[] = [];
+      do { args.push(this.type()); } while (this.match(','));
+      this.expect('>');
+      return `<${args.join(',')}>`;
+    } catch {
+      this.pos = saved;
+      return undefined;
+    }
+  }
+  private functionDeclaration(start: number, modifiers: string[], inClass = false, inInterface = false): Node {
+    const { names: typeParams, bounds: typeParamBounds } = this.parseTypeParams(true);
+    let name: string;
+    let receiver: string | undefined;
+    if (this.at('(')) {
+      const savedFnRecv = this.pos;
+      try {
+        this.take();
+        let recvType = this.type();
+        this.expect(')');
+        if (this.match('?.')) {
+          recvType = `${recvType}?`;
+          receiver = recvType;
+          name = this.name();
+        } else {
+          if (this.match('?')) recvType = `${recvType}?`;
+          if (!this.match('.')) throw new Error();
+          receiver = recvType;
+          name = this.name();
+        }
+      } catch {
+        this.pos = savedFnRecv;
+        name = this.name();
+      }
+    } else {
+      const parts: string[] = [];
+      while (true) {
+        let part = this.name();
+        const typeArgsText = this.parseExtTypeArgs();
+        if (typeArgsText) part += typeArgsText;
+        if (this.match('?.')) {
+          parts.push(`${part}?`);
+          continue;
+        }
+        if (this.match('?')) part += '?';
+        parts.push(part);
+        if (this.match('.')) continue;
+        break;
+      }
+      if (parts.length > 1) {
+        name = parts.pop()!;
+        receiver = parts.join('.');
+      } else {
+        name = parts[0];
+      }
+    }
+    if (modifiers.includes('infix')) {
+      this.reportUnsupported({ start, end: this.previous.end }, 'infix-function', "Infix functions ('infix') are not yet supported in Epik local execution");
     }
     const params = this.parameters(); const returnType = this.match(':') ? this.type() : undefined;
-    this.lines(); const expressionBody = this.match('=');
-    const body = expressionBody ? this.expression() : this.block();
-    const fn: Extract<Node, { kind: 'function' }> = { kind: 'function', name, params, returnType, body, expressionBody, suspend: modifiers.includes('suspend'), receiver, start, end: body.end };
-    if (modifiers.includes('tailrec')) {
-      this.reportUnsupported(fn, 'tailrec-optimization', "'tailrec' loop optimization is not yet supported in Epik local execution");
+    const savedBody = this.pos;
+    this.lines();
+    const expressionBody = this.match('=');
+    const hasBody = expressionBody || this.at('{');
+    let body: Node;
+    let isAbstract = false;
+    if (!hasBody && (inInterface || modifiers.includes('abstract'))) {
+      this.pos = savedBody;
+      isAbstract = true;
+      body = { kind: 'block', statements: [], start: this.previous.end, end: this.previous.end };
+    } else {
+      body = expressionBody ? this.expression() : this.block();
     }
-    if (modifiers.includes('operator')) {
-      this.reportUnsupported(fn, 'operator-overloading', "Custom 'operator fun' overloading is not yet supported in Epik local execution");
-    }
-    if (receiver) {
-      this.reportUnsupported(fn, 'extension-function', `Extension function '${receiver}.${name}' is not yet supported in Epik local execution`);
-    }
-    if (params.some(p => p.vararg)) {
-      this.reportUnsupported(fn, 'vararg-parameter', "Custom 'vararg' parameters are not yet supported in Epik local execution");
-    }
+    const fn: Extract<Node, { kind: 'function' }> = {
+      kind: 'function', name, ...(typeParams.length ? { typeParams } : {}), ...(Object.keys(typeParamBounds).length ? { typeParamBounds } : {}), params, returnType, body, expressionBody,
+      suspend: modifiers.includes('suspend'),
+      ...(modifiers.includes('tailrec') ? { tailrec: true } : {}),
+      ...(isAbstract ? { isAbstract: true } : {}),
+      ...(modifiers.includes('override') ? { isOverride: true } : {}),
+      ...(modifiers.includes('private') ? { isPrivate: true } : {}),
+      ...(modifiers.includes('open') || inInterface || modifiers.includes('override') || (inClass && isAbstract) ? { isOpen: true } : {}),
+      ...(modifiers.includes('operator') ? { isOperator: true } : {}),
+      ...(modifiers.includes('inline') ? { isInline: true } : {}),
+      receiver, start, end: body.end,
+    };
     return fn;
   }
   private classDeclaration(start: number, modifiers: string[]): Node {
-    const object = this.take().text === 'object'; const name = this.name();
+    const kindTok = this.take().text;
+    const object = kindTok === 'object';
+    const isInterface = kindTok === 'interface';
+    const isCompanion = modifiers.includes('companion');
+    const name = isCompanion && (this.at('{') || this.at(':') || this.at('by') || this.current.kind === 'newline' || this.current.kind === 'eof') ? 'Companion' : this.name();
     this.scanTypeParams(false);
+    while (['private', 'public', 'internal', 'protected'].includes(this.current.text)) this.take();
+    this.match('constructor');
     const params = this.at('(') ? this.parameters() : [];
-    let base: Node | undefined;
-    if (this.match(':')) {
-      base = this.expression(12, false);
-      if (this.match('by')) {
-        const del = this.expression(12, false);
-        this.reportUnsupported({ start: base.start, end: del.end }, 'class-delegation', "Class delegation ('by') is not yet supported in Epik local execution");
-      }
-    }
+    const bases = this.match(':') ? this.parseSuperTypes() : [];
     const members: Node[] = []; const enumEntries: { name: string; args: Argument[] }[] = [];
     if (this.match('{')) {
       this.lines();
@@ -465,12 +601,20 @@ export class KotlinParser {
         }
         this.match(';'); this.lines();
       }
-      members.push(...this.statements('}', true)); this.expect('}');
+      members.push(...this.statements('}', true, isInterface)); this.expect('}');
     }
-    if (params.some(p => p.vararg)) {
-      this.reportUnsupported({ start, end: this.previous.end }, 'vararg-parameter', "Custom 'vararg' constructor parameters are not yet supported in Epik local execution");
-    }
-    return { kind: 'class', name, params, members, data: modifiers.includes('data'), sealed: modifiers.includes('sealed'), enumEntries, base, object, start, end: this.previous.end };
+    return {
+      kind: 'class', name, params, members,
+      data: modifiers.includes('data'),
+      sealed: modifiers.includes('sealed'),
+      enumEntries, bases, object,
+      ...(isInterface ? { isInterface: true } : {}),
+      ...(modifiers.includes('inner') ? { isInner: true } : {}),
+      ...(isCompanion ? { isCompanion: true } : {}),
+      ...(modifiers.includes('open') ? { isOpen: true } : {}),
+      ...(modifiers.includes('abstract') ? { isAbstract: true } : {}),
+      start, end: this.previous.end,
+    };
   }
   private body(): Node { this.lines(); return this.at('{') ? this.block() : this.statement(); }
   private block(): Node {
@@ -490,7 +634,24 @@ export class KotlinParser {
         left = { kind: 'member', object: left, name, safe, start: left.start, end: this.previous.end }; continue;
       }
       if (this.match('[')) {
-        const index = this.expression(); this.expect(']'); left = { kind: 'index', object: left, index, start: left.start, end: this.previous.end }; continue;
+        const index = this.expression();
+        const extraIndices: Node[] = [];
+        while (this.match(',')) extraIndices.push(this.expression());
+        this.expect(']');
+        left = { kind: 'index', object: left, index, ...(extraIndices.length ? { extraIndices } : {}), start: left.start, end: this.previous.end };
+        continue;
+      }
+      if (left.kind === 'identifier' && left.name === 'super' && this.at('<')) {
+        const savedSup = this.pos;
+        try {
+          this.take(); const superTarget = this.type(); this.expect('>');
+          if (this.at('.')) {
+            this.take(); this.lines(); const name = this.name();
+            left = { kind: 'member', object: left, name, safe: false, superTarget, start: left.start, end: this.previous.end };
+            continue;
+          }
+        } catch { /* fall back */ }
+        this.pos = savedSup;
       }
       let typeArgs: string[] = [];
       if (this.at('<') && (left.kind === 'identifier' || left.kind === 'member')) {
@@ -536,11 +697,14 @@ export class KotlinParser {
     if (['true', 'false', 'null'].includes(token.text)) return { kind: 'literal', value: token.text, literalType: token.text === 'null' ? 'Nothing?' : 'Boolean', start, end: token.end };
     if (token.text === '(') { const result = this.expression(); this.lines(); this.expect(')'); return result; }
     if (token.text === 'object') {
-      if (this.match(':')) { while (!this.at('{') && this.current.kind !== 'newline' && this.current.kind !== 'eof') this.take(); }
+      const bases = this.match(':') ? this.parseSuperTypes() : [];
       this.lines();
-      if (this.at('{')) this.skipBalanced('{', '}');
-      this.reportUnsupported({ start, end: this.previous.end }, 'object-expression', "Anonymous 'object' expressions are not yet supported in Epik local execution");
-      return { kind: 'identifier', name: 'Unit', start, end: this.previous.end };
+      let members: Node[] = [];
+      if (this.match('{')) {
+        members = this.statements('}', true);
+        this.expect('}');
+      }
+      return { kind: 'objectExpr', bases, members, start, end: this.previous.end };
     }
     if (token.text === '::') {
       const isClass = this.match('class');
@@ -549,13 +713,13 @@ export class KotlinParser {
       this.reportUnsupported({ start, end: this.previous.end }, isClass ? 'reflection' : 'callable-reference', isClass ? "Reflection ('::class') is not supported in Epik local execution" : "Callable references ('::') are not yet supported in Epik local execution");
       return { kind: 'identifier', name: 'Unit', start, end: this.previous.end };
     }
-    if (['!', '-', '+', '++', '--', '*'].includes(token.text)) {
+    if (['!', '-', '+', '++', '--'].includes(token.text)) {
       const operand = this.expression(12);
-      if (token.text === '*') {
-        this.reportUnsupported({ start, end: operand.end }, 'spread-operator', "Array spread operator ('*') is not yet supported in Epik local execution");
-      }
       return { kind: 'unary', op: token.text, operand, postfix: false, start, end: operand.end };
     }
+    if (token.text === 'return') return this.parseReturn(start, true);
+    if (token.text === 'break' || token.text === 'continue') return this.parseJump(token, start);
+    if (token.text === 'throw') { const value = this.expression(); return { kind: 'throw', value, start, end: value.end }; }
     if (token.text === 'try') return this.parseTry(start);
     if (token.text === '{') { this.pos--; return this.lambda(); }
     if (token.text === 'if') {
@@ -585,33 +749,32 @@ export class KotlinParser {
   }
   private lambda(): Node {
     const start = this.expect('{').start; this.lines(); const params: Parameter[] = [];
-    const destructSave = this.pos;
-    const destructSpanStart = this.current.start;
-    let destructuredParams = false;
+    const saved = this.pos;
     try {
-      if (this.match('(')) {
-        do {
-          this.lines(); this.name();
-          if (this.match(':')) this.type();
-          this.lines();
-        } while (this.match(','));
-        this.expect(')'); this.lines();
-        if (this.match('->')) destructuredParams = true;
-      }
-    } catch { /* fall through */ }
-    if (destructuredParams) {
-      this.reportUnsupported({ start: destructSpanStart, end: this.previous.end }, 'lambda-destructuring', 'Destructuring in lambda parameters is not yet supported in Epik local execution');
-    } else {
-      this.pos = destructSave;
-      const saved = this.pos;
-      try {
-        do {
-          const begin = this.current.start; const name = this.name(); const type = this.match(':') ? this.type() : 'Unknown';
+      let dIdx = 0;
+      do {
+        this.lines();
+        const begin = this.current.start;
+        if (this.match('(')) {
+          const parts: { name: string; type?: string }[] = [];
+          do {
+            this.lines();
+            const rawTok = this.current;
+            const pName = this.name();
+            const pType = this.match(':') ? this.type() : undefined;
+            parts.push({ name: pName === '_' && this.source[rawTok.start] !== '`' ? '$_skip' : pName, ...(pType ? { type: pType } : {}) });
+            this.lines();
+          } while (this.match(','));
+          this.expect(')');
+          params.push({ name: `$d${dIdx++}`, type: 'Unknown', destructured: parts, start: begin, end: this.previous.end });
+        } else {
+          const name = this.name(); const type = this.match(':') ? this.type() : 'Unknown';
           params.push({ name, type, start: begin, end: this.previous.end });
-        } while (this.match(','));
-        if (!this.match('->')) throw new Error();
-      } catch { this.pos = saved; params.length = 0; }
-    }
+        }
+        this.lines();
+      } while (this.match(','));
+      if (!this.match('->')) throw new Error();
+    } catch { this.pos = saved; params.length = 0; }
     const statements = this.statements('}'); this.expect('}');
     const body: Node = { kind: 'block', statements, start, end: this.previous.end };
     return { kind: 'lambda', params, body, start, end: body.end };

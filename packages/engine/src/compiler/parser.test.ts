@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseKotlin } from './parser.ts';
-import { CodeGenerator } from './codegen.ts';
-import { benchmarks } from './benchmarks.ts';
+import { parseKotlin } from './parser.js';
+import { CodeGenerator } from './codegen.js';
+import { benchmarks } from './benchmarks.js';
 
 describe('clean-room Kotlin parser', () => {
   it('parses nested string templates and escapes', () => {

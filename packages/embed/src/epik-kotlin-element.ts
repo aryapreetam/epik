@@ -25,10 +25,10 @@ import type {
   EmbedIndentSize,
   EmbedRunnerMode,
   EmbedThemeMode,
-} from './types.ts';
-import { applyEmbedStyles } from './styles.ts';
-import { dedentCode, encodeShareHash } from './utils.ts';
-import { getSharedRunnerAdapter } from './worker-loader.ts';
+} from './types.js';
+import { applyEmbedStyles } from './styles.js';
+import { dedentCode, encodeShareHash } from './utils.js';
+import { getSharedRunnerAdapter } from './worker-loader.js';
 
 const template = typeof document !== 'undefined' ? document.createElement('template') : null;
 if (template) {
@@ -56,6 +56,10 @@ if (template) {
         </div>
       </div>
       <div class="epik-editor" part="editor"></div>
+      <div class="epik-stdin-panel" part="stdin" hidden>
+        <label class="epik-stdin-label" for="epik-stdin">Input (stdin)</label>
+        <textarea id="epik-stdin" class="epik-stdin-input" rows="2" spellcheck="false" placeholder="Line-by-line input for readln() / readLine()"></textarea>
+      </div>
       <div class="epik-output-panel" part="output" role="status" aria-live="polite" hidden>
         <div class="epik-output-header">
           <span class="epik-output-status" data-status="idle">Output</span>
@@ -69,7 +73,7 @@ if (template) {
   `;
 }
 
-export type { EmbedThemeMode } from './types.ts';
+export type { EmbedThemeMode } from './types.js';
 
 const BaseHTMLElement = typeof HTMLElement !== 'undefined' ? HTMLElement : (class {} as typeof HTMLElement);
 
@@ -85,6 +89,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
     'runner',
     'playground-url',
     'worker-src',
+    'stdin',
+    'show-stdin',
   ];
 
   #shadow: ShadowRoot;
@@ -98,6 +104,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
   #copyBtn!: HTMLButtonElement;
   #resetBtn!: HTMLButtonElement;
   #playgroundLink!: HTMLAnchorElement;
+  #stdinPanel!: HTMLElement;
+  #stdinInputEl!: HTMLTextAreaElement;
   #outputPanel!: HTMLElement;
   #outputStatusEl!: HTMLElement;
   #outputTimingEl!: HTMLElement;
@@ -114,6 +122,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
   #activeIndentSize: EmbedIndentSize = 2;
 
   #initialCode = '';
+  #initialStdin = '';
   #currentCode = '';
   #isRunning = false;
   #hasAutoRun = false;
@@ -156,6 +165,8 @@ export class EpikKotlinElement extends BaseHTMLElement {
     this.#copyBtn = this.#shadow.querySelector('[data-action="copy"]') as HTMLButtonElement;
     this.#resetBtn = this.#shadow.querySelector('[data-action="reset"]') as HTMLButtonElement;
     this.#playgroundLink = this.#shadow.querySelector('[data-action="playground"]') as HTMLAnchorElement;
+    this.#stdinPanel = this.#shadow.querySelector('.epik-stdin-panel') as HTMLElement;
+    this.#stdinInputEl = this.#shadow.querySelector('.epik-stdin-input') as HTMLTextAreaElement;
     this.#outputPanel = this.#shadow.querySelector('.epik-output-panel') as HTMLElement;
     this.#outputStatusEl = this.#shadow.querySelector('.epik-output-status') as HTMLElement;
     this.#outputTimingEl = this.#shadow.querySelector('.epik-output-timing') as HTMLElement;
@@ -264,6 +275,22 @@ export class EpikKotlinElement extends BaseHTMLElement {
     else this.removeAttribute('worker-src');
   }
 
+  get stdin(): string {
+    return this.#stdinInputEl.value;
+  }
+
+  set stdin(value: string) {
+    this.setAttribute('stdin', String(value ?? ''));
+  }
+
+  get showStdin(): boolean {
+    return this.hasAttribute('show-stdin');
+  }
+
+  set showStdin(on: boolean) {
+    this.toggleAttribute('show-stdin', Boolean(on));
+  }
+
   connectedCallback(): void {
     this.#isMounted = true;
 
@@ -274,7 +301,12 @@ export class EpikKotlinElement extends BaseHTMLElement {
       this.#currentCode = extracted;
     }
 
+    const attrStdin = this.getAttribute('stdin') ?? '';
+    this.#initialStdin = attrStdin;
+    this.#stdinInputEl.value = attrStdin;
+
     this.#syncMetadata();
+    this.#syncStdin();
     this.#mountEditorIfNeeded();
     this.#attachThemeObservers();
     this.#syncTheme();
@@ -320,6 +352,11 @@ export class EpikKotlinElement extends BaseHTMLElement {
       this.#syncIndent();
     } else if (name === 'readonly') {
       this.#syncReadOnly();
+    } else if (name === 'stdin') {
+      this.#stdinInputEl.value = newVal ?? '';
+      this.#syncStdin();
+    } else if (name === 'show-stdin') {
+      this.#syncStdin();
     } else if (name === 'label' || name === 'runner' || name === 'fallback' || name === 'playground-url') {
       this.#syncMetadata();
     }
@@ -327,6 +364,7 @@ export class EpikKotlinElement extends BaseHTMLElement {
 
   reset(): void {
     this.#setEditorCode(this.#initialCode);
+    this.#stdinInputEl.value = this.#initialStdin;
     this.#outputPanel.hidden = true;
     this.#outputNoticeEl.hidden = true;
     this.#outputNoticeEl.textContent = '';
@@ -358,10 +396,12 @@ export class EpikKotlinElement extends BaseHTMLElement {
     let streamed = '';
     try {
       const adapter = getSharedRunnerAdapter(this.workerSrc || undefined);
+      const hasStdin = this.hasAttribute('stdin') || this.hasAttribute('show-stdin') || this.#stdinInputEl.value.length > 0;
       const result = await adapter.run(
         source,
         {
           fallback: this.fallback,
+          ...(hasStdin ? { stdin: this.#stdinInputEl.value } : {}),
           onStdout: (chunk) => {
             streamed += chunk;
             this.#outputBodyEl.textContent = streamed;
@@ -537,6 +577,11 @@ export class EpikKotlinElement extends BaseHTMLElement {
       });
     }
     this.#resetBtn.hidden = readOnly;
+    this.#stdinInputEl.readOnly = readOnly;
+  }
+
+  #syncStdin(): void {
+    this.#stdinPanel.hidden = !(this.hasAttribute('stdin') || this.hasAttribute('show-stdin'));
   }
 
   #syncMetadata(): void {

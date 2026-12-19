@@ -38,7 +38,7 @@
 Epik compiles Kotlin to JavaScript directly in the browser using a TypeScript compiler and links against JetBrains' official Apache-2.0 `kotlin@1.9.25` and `kotlinx-coroutines-core@1.7.3` distributions.
 
 - Runs Kotlin inside a persistent browser Web Worker with zero server round-trips, a 2,500ms execution watchdog, and a 1 MB stdout cap.
-- Supports Kotlin standard library collections, 64-bit `Long`, data/sealed classes, lazy sequences, `PriorityQueue`/`TreeMap`/`TreeSet`, and core coroutines (`runBlocking`, `async`, `Mutex`, `Flow`).
+- Supports Kotlin standard library collections, 64-bit `Long`, `readln()`/`readLine()` (`stdin`), `interface`/`override`, `companion object`/`init`, nested & `inner` classes, extensions, `operator fun`, `vararg`, `tailrec`, exhaustive `sealed`/`enum` `when`, `PriorityQueue`/`TreeMap`/`TreeSet`, and core coroutines (`runBlocking`, `async`, `Mutex`, `Flow`).
 - Provides live semantic diagnostics and AST-backed CodeMirror 6 autocomplete without loading the Kotlin runtime on the main UI thread.
 - Ships an `<epik-kotlin>` Web Component for MkDocs Material, Docusaurus, VitePress, Hugo, and plain HTML, with opt-in remote fallback to JetBrains' compiler API (`fallback="jetbrains"`).
 

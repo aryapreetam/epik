@@ -596,6 +596,26 @@ pre,
   vertical-align: middle;
 }
 
+.pg-stdin-input {
+  width: 100%;
+  min-height: 92px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-surface);
+  color: var(--pg-fg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.pg-stdin-input:focus {
+  outline: 1px solid var(--pg-accent);
+  border-color: var(--pg-accent);
+}
+
 .pg-error-box {
   margin-top: 8px;
   padding: 8px 10px;

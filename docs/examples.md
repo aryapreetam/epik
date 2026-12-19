@@ -47,7 +47,7 @@ fun main() = runBlocking {
 
 ## 2. Data Classes, Sealed Hierarchies & Smart Casts
 
-Structural `equals()`, `hashCode()`, `copy()`, component destructuring, and `when` type narrowing:
+Structural `equals()`, `hashCode()`, `copy()`, component destructuring, and exhaustive `when` smart casts:
 
 <div class="epik-embed">
 <epik-kotlin label="SealedWhen.kt" playground-url="../playground/">
@@ -58,7 +58,6 @@ data class Err(val message: String) : Result()
 fun format(r: Result): String = when (r) {
   is Ok -> "Success(${r.value})"
   is Err -> "Error(${r.message})"
-  else -> "Unknown"
 }
 
 fun main() {

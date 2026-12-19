@@ -37,6 +37,7 @@ export const UNSUPPORTED_FEATURE_LABELS: Readonly<Record<string, string>> = {
   'non-local-break-continue': 'non-local break/continue from lambda',
   'jump-in-expression': 'break/continue inside expression',
   'unsupported-kotlin-runtime': 'runtime operation outside local subset',
+  'infix-function': 'infix functions',
   'stdin-io': 'standard input (readln/readLine)',
   'unsupported-kotlin-feature': 'unsupported Kotlin feature',
 };

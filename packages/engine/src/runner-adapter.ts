@@ -1,6 +1,6 @@
-import type { ExecutionResult, FallbackPolicy, KotlinRunner, RunOptions, RunnerMode } from './types.ts';
-import { apiRunner, type ApiRunner } from './api-runner.ts';
-import { epikRunner, type EpikRunner } from './epik-runner.ts';
+import type { ExecutionResult, FallbackPolicy, KotlinRunner, RunOptions, RunnerMode } from './types.js';
+import { apiRunner, type ApiRunner } from './api-runner.js';
+import { epikRunner, type EpikRunner } from './epik-runner.js';
 
 export interface RunnerAdapterOptions {
   localRunner?: EpikRunner;

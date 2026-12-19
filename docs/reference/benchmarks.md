@@ -26,10 +26,10 @@ Epik measures compiler compatibility against two external baselines rather than 
 
 | Suite | Evaluated | Pass / Match | Declined | Bad (Wrong Output / Runtime Crash / Compiler Crash) |
 | :--- | ---: | ---: | ---: | ---: |
-| `JetBrains/kotlin@v2.1.20` `codegen/box` (in-scope) | 4,835 | 592 (12.2%) | 4,241 (`2,443` explicit `unsupported`, `1,798` compile-rejected) | 2 (`1` runtime error, `1` wrong output; `0` compiler/worker crashes, `0` timeouts) |
+| `JetBrains/kotlin@v2.1.20` `codegen/box` (in-scope) | 4,835 | 1,133 (23.43%) | 3,695 (`1,578` explicit `unsupported`, `2,117` compile-rejected) | 7 (`4` runtime errors, `3` wrong output; `0` crashes/timeouts) |
 | Tracked benchmarks & snippets vs. `kotlinc 2.1.20` | 41 | 41 (100.0%) | 0 | 0 |
 
-The `2` remaining `bad` cases in `codegen/box` are both upstream `JS_IR`-ignored `binaryOp` edge tests: one reflects JavaScript's single IEEE-754 `number` representation for `Double == Any` (`eqNullableDoublesToInt.kt`), and the other tests a JVM-only safe-call RHS skip quirk (`eqNullableToPrimitiveWithSideEffects.kt`). Valid Kotlin features outside Epik's local subset are flagged cleanly at compile time with structured `kind: 'unsupported'` diagnostics. See the auto-generated [Conformance Matrix](conformance.md) (`pnpm conformance:docs`) for the per-directory `codegen/box` breakdown.
+The `7` remaining `bad` cases in `codegen/box` are documented `JS_IR`-ignored IEEE-754 single-`number`/type-erasure boundary tests and JVM-only bytecode/cast flag edge tests (`binaryOp/eqNullableDoubles*`, `binaryOp/eqNullableToPrimitiveWithSideEffects.kt`, `basics/unchecked_cast12.kt`, `bridges/kt46389.kt`, `casts/asForConstants.kt`), with zero compiler crashes and zero timeouts. Valid Kotlin features outside Epik's local subset are flagged cleanly at compile time with structured `kind: 'unsupported'` diagnostics. See the auto-generated [Conformance Matrix](conformance.md) (`pnpm conformance:docs`) for the full `bad` list and per-directory `codegen/box` breakdown.
 
 ---
 
@@ -39,11 +39,11 @@ Measured directly on the built outputs in `packages/*/dist`:
 
 | Artifact | Purpose | Raw Size | Gzip Size |
 | :--- | :--- | ---: | ---: |
-| `@epik-js/engine/analyzer` (`analyzer.js` + `checker-*.js`) | Main-thread lexer, parser, and semantic checker (no Kotlin runtime) | 89.5 KB | 21.8 KB |
-| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 14.2 KB | 4.3 KB |
+| `@epik-js/engine/analyzer` (`analyzer.js` + `checker-*.js`) | Main-thread lexer, parser, and semantic checker (no Kotlin runtime) | 143.3 KB | 34.3 KB |
+| `@epik-js/engine/runner` (`runner.js` + `runner-*.js`) | Main-thread worker pool & optional JetBrains API client | 14.3 KB | 4.4 KB |
 | `@epik-js/codemirror` (`index.js`, peer CM6 external) | Kotlin mode, AST autocomplete, KDocs, IntelliJ themes, linter | 96.0 KB | 16.3 KB |
-| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 557.0 KB | 164.0 KB |
-| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 2,028.6 KB | 343.7 KB |
+| `@epik-js/embed` (`epik-embed.iife.js`) | Self-contained `<epik-kotlin>` custom element + CodeMirror 6 + analyzer (no Kotlin runtime) | 599.7 KB | 176.6 KB |
+| `@epik-js/embed` worker (`epik-worker.js`) | On-demand Web Worker containing compiler + `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` | 2,111.0 KB | 365.4 KB |
 
 ---
 

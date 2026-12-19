@@ -1,10 +1,10 @@
-import { EpikKotlinElement } from './epik-kotlin-element.ts';
-import { configureEpikEmbed, createEmbedWorker, getSharedRunnerAdapter, resolveWorkerUrl } from './worker-loader.ts';
-import { dedentCode, encodeShareHash } from './utils.ts';
+import { EpikKotlinElement } from './epik-kotlin-element.js';
+import { configureEpikEmbed, createEmbedWorker, getSharedRunnerAdapter, resolveWorkerUrl } from './worker-loader.js';
+import { dedentCode, encodeShareHash } from './utils.js';
 
 export { EpikKotlinElement, configureEpikEmbed, createEmbedWorker, getSharedRunnerAdapter, resolveWorkerUrl, dedentCode, encodeShareHash };
-export type { EmbedDiagnostic, EmbedExecutionResult, EmbedFallbackPolicy, EmbedIndentSize, EmbedRunOptions, EmbedRunnerAdapter, EmbedRunnerMode, EmbedThemeMode } from './types.ts';
-export type { EpikEmbedConfig } from './worker-loader.ts';
+export type { EmbedDiagnostic, EmbedExecutionResult, EmbedFallbackPolicy, EmbedIndentSize, EmbedRunOptions, EmbedRunnerAdapter, EmbedRunnerMode, EmbedThemeMode } from './types.js';
+export type { EpikEmbedConfig } from './worker-loader.js';
 
 export const EPIK_ELEMENT_TAG = 'epik-kotlin';
 
@@ -41,6 +41,7 @@ export function mountEpikEmbeds(root: ParentNode = document): EpikKotlinElement[
       ['data-runner', 'runner'],
       ['data-playground-url', 'playground-url'],
       ['data-worker-src', 'worker-src'],
+      ['data-stdin', 'stdin'],
     ];
 
     for (const [dataAttr, targetAttr] of forwardAttrs) {
@@ -53,6 +54,9 @@ export function mountEpikEmbeds(root: ParentNode = document): EpikKotlinElement[
     }
     if (sourceEl.hasAttribute('data-readonly') || container.hasAttribute('data-readonly')) {
       host.setAttribute('readonly', '');
+    }
+    if (sourceEl.hasAttribute('data-show-stdin') || container.hasAttribute('data-show-stdin')) {
+      host.setAttribute('show-stdin', '');
     }
 
     container.replaceWith(host);

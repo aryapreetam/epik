@@ -7,8 +7,8 @@ Client-side Kotlin compiler, scoped semantic analyzer, Web Worker execution pool
 | Import | Purpose | Includes Kotlin Runtime? |
 | :--- | :--- | :--- |
 | `@epik-js/engine` | `compileKotlin`, `executeKotlin`, `analyzeKotlin`, runners | Yes (`kotlin@1.9.25`, `kotlinx-coroutines-core@1.7.3`) |
-| `@epik-js/engine/analyzer` | Lexer, parser, and semantic checker for editors | No (`89.5 KB` raw / `21.8 KB` gzip) |
-| `@epik-js/engine/runner` | `EpikRunner` worker pool, `ApiRunner`, `RunnerAdapter` | No (`14.2 KB` raw / `4.3 KB` gzip) |
+| `@epik-js/engine/analyzer` | Lexer, parser, and semantic checker for editors | No (`143.3 KB` raw / `34.3 KB` gzip) |
+| `@epik-js/engine/runner` | `EpikRunner` worker pool, `ApiRunner`, `RunnerAdapter` | No (`14.3 KB` raw / `4.4 KB` gzip) |
 | `@epik-js/engine/worker` | `registerEpikWorker()` handler for dedicated workers | Yes |
 
 ## Quick Start

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Diagnostic } from './types.ts';
-import type { EpikRunner } from './epik-runner.ts';
-import type { ApiRunner } from './api-runner.ts';
-import { RunnerAdapter } from './runner-adapter.ts';
-import { executeKotlin } from './compiler/index.ts';
+import type { Diagnostic } from './types.js';
+import type { EpikRunner } from './epik-runner.js';
+import type { ApiRunner } from './api-runner.js';
+import { RunnerAdapter } from './runner-adapter.js';
+import { executeKotlin } from './compiler/index.js';
 
 function makeMockLocal(
   success: boolean,

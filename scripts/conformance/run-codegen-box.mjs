@@ -195,12 +195,33 @@ function normalizeDiagnosticCluster(detail) {
     .slice(0, 96);
 }
 
+async function createReadyWorker() {
+  const worker = new Worker(workerScript);
+  await new Promise((resolveReady, rejectReady) => {
+    const onMsg = (msg) => {
+      if (msg?.type === 'ready') {
+        worker.off('message', onMsg);
+        worker.off('error', onErr);
+        resolveReady();
+      }
+    };
+    const onErr = (err) => {
+      worker.off('message', onMsg);
+      worker.off('error', onErr);
+      rejectReady(err);
+    };
+    worker.on('message', onMsg);
+    worker.on('error', onErr);
+  });
+  return worker;
+}
+
 async function runPool(tasks, workerCount, timeoutMs) {
   const results = new Array(tasks.length);
   let nextIndex = 0;
 
   async function spawnWorkerSlot() {
-    let worker = new Worker(workerScript);
+    let worker = await createReadyWorker();
     const hardTimeoutMs = timeoutMs + 800;
 
     while (true) {
@@ -218,7 +239,7 @@ async function runPool(tasks, workerCount, timeoutMs) {
           } catch {
             // ignore termination race
           }
-          worker = new Worker(workerScript);
+          worker = await createReadyWorker();
           resolveTask({
             id: task.id,
             bucket: 'bad',
@@ -248,7 +269,7 @@ async function runPool(tasks, workerCount, timeoutMs) {
           } catch {
             // ignore
           }
-          worker = new Worker(workerScript);
+          worker = await createReadyWorker();
           resolveTask({
             id: task.id,
             bucket: 'bad',

@@ -1,8 +1,8 @@
-import { createRuntime } from './stdlib.ts';
-import { createCoroutineBridge, type CoroutineBridge } from './coroutines.ts';
+import { createRuntime } from './stdlib.js';
+import { createCoroutineBridge, type CoroutineBridge } from './coroutines.js';
 
-export function createExecutionRuntime(onStdout: (chunk: string) => void) {
-  const standard = createRuntime(onStdout);
+export function createExecutionRuntime(onStdout: (chunk: string) => void, stdin?: string) {
+  const standard = createRuntime(onStdout, stdin);
   function bind(coroutines: CoroutineBridge) {
     return {
       ...standard,

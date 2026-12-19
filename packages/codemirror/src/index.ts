@@ -9,16 +9,16 @@ import {
 } from '@codemirror/autocomplete';
 import { StreamLanguage, bracketMatching, indentOnInput } from '@codemirror/language';
 import { kotlin } from '@codemirror/legacy-modes/mode/clike';
-import { kotlinCompletionSource } from './autocomplete/kotlin-completion-source.ts';
-import { kotlinIndent, normalizeIndentSize, reindentCode, type IndentSize } from './indent.ts';
-import { kotlinLinter, toEditorDiagnostic } from './linter.ts';
+import { kotlinCompletionSource } from './autocomplete/kotlin-completion-source.js';
+import { kotlinIndent, normalizeIndentSize, reindentCode, type IndentSize } from './indent.js';
+import { kotlinLinter, toEditorDiagnostic } from './linter.js';
 import {
   getIntelliJTheme,
   intellijDarkHighlightStyle,
   intellijDarkTheme,
   intellijLightHighlightStyle,
   intellijLightTheme,
-} from './theme.ts';
+} from './theme.js';
 
 export {
   getIntelliJTheme,
@@ -34,10 +34,10 @@ export {
   toEditorDiagnostic,
 };
 export type { IndentSize };
-export { inspectTokenContext, inferTypeFromExpression, mapKotlinTypeToKnownType } from './autocomplete/token-inspector.ts';
-export type { CompletionInspection, KnownType, VisibleSymbol } from './autocomplete/token-inspector.ts';
-export { STDLIB_SCHEMA } from './autocomplete/stdlib-schema.ts';
-export type { SchemaEntry } from './autocomplete/stdlib-schema.ts';
+export { inspectTokenContext, inferTypeFromExpression, mapKotlinTypeToKnownType } from './autocomplete/token-inspector.js';
+export type { CompletionInspection, KnownType, VisibleSymbol } from './autocomplete/token-inspector.js';
+export { STDLIB_SCHEMA } from './autocomplete/stdlib-schema.js';
+export type { SchemaEntry } from './autocomplete/stdlib-schema.js';
 
 export function kotlinLanguage(): Extension {
   return [

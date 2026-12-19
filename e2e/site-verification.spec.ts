@@ -189,6 +189,27 @@ test.describe('Epik GitHub Pages Site & Playground Verification', () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test('Playground reads standard input (stdin) via readln() and readlnOrNull()', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/epik/playground/');
+    const editor = page.locator('.cm-editor');
+    await expect(editor).toBeVisible({ timeout: 10_000 });
+
+    await page.locator('button:has-text("Input (stdin)")').click();
+    await page.locator('textarea[aria-label="Standard input (stdin)"]').fill('19\n23\n');
+
+    await editor.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await page.keyboard.type('fun main() { println(readln().toInt() + readln().toInt()); println(readlnOrNull()) }');
+    await page.locator('button[title*="Run Code"]').click();
+
+    await expect(page.locator('text=Process finished with exit code 0')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.pg-stdout')).toContainText('42\nnull');
+    expect(pageErrors).toEqual([]);
+  });
+
   test('Conformance Matrix page renders kotlinc differential and codegen/box report', async ({ page }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -229,6 +250,22 @@ test.describe('Epik GitHub Pages Site & Playground Verification', () => {
     await expect(coroutinesEmbed.locator('.epik-output-body')).toContainText('Combined score : 70', { timeout: 15_000 });
     await expect(coroutinesEmbed.locator('.epik-output-status')).toContainText('Succeeded');
 
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('FAQ page renders after Blog in sidebar with all 5 core questions', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/epik/faq/');
+    await expect(page.locator('h1')).toContainText('Frequently Asked Questions');
+    await expect(page.locator('.md-content h2')).toHaveCount(5);
+    await expect(page.locator('.md-content')).toContainText('kotlin@1.9.25');
+    await expect(page.locator('.md-content')).toContainText('41/41');
+    await expect(page.locator('.md-content')).toContainText('1,133');
+
+    const cspLink = page.locator('.md-content a[href*="getting-started/embed/#self-hosting-content-security-policy-csp"]');
+    await expect(cspLink).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
-import type { ExecutionResult, KotlinRunner, RunOptions } from './types.ts';
-import type { EpikWorkerRequest, EpikWorkerResponse } from './epik-compiler.worker.ts';
+import type { ExecutionResult, KotlinRunner, RunOptions } from './types.js';
+import type { EpikWorkerRequest, EpikWorkerResponse } from './epik-compiler.worker.js';
 
 export type { EpikWorkerRequest, EpikWorkerResponse };
 
@@ -200,7 +200,7 @@ export class EpikRunner implements KotlinRunner {
         }, timeoutMs);
 
         try {
-          worker.postMessage({ id: requestId, code, timeoutMs } satisfies EpikWorkerRequest);
+          worker.postMessage({ id: requestId, code, timeoutMs, ...(options.stdin !== undefined ? { stdin: options.stdin } : {}) } satisfies EpikWorkerRequest);
         } catch (err: unknown) {
           finish({
             success: false,
@@ -351,7 +351,7 @@ export class EpikRunner implements KotlinRunner {
           });
         }, timeoutMs);
 
-        worker.postMessage({ id: requestId, code, timeoutMs } satisfies EpikWorkerRequest);
+        worker.postMessage({ id: requestId, code, timeoutMs, ...(options.stdin !== undefined ? { stdin: options.stdin } : {}) } satisfies EpikWorkerRequest);
       };
 
       try {

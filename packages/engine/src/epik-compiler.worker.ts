@@ -1,10 +1,11 @@
-import { executeKotlin } from './compiler/index.ts';
-import type { ExecutionResult } from './types.ts';
+import { executeKotlin } from './compiler/index.js';
+import type { ExecutionResult } from './types.js';
 
 export interface EpikWorkerRequest {
   id: string;
   code: string;
   timeoutMs: number;
+  stdin?: string;
 }
 
 export type EpikWorkerResponse =
@@ -25,10 +26,11 @@ export function registerEpikWorker(scope: EpikWorkerScope = self as unknown as E
 
   scope.onmessage = async ({ data }: MessageEvent<EpikWorkerRequest>) => {
     if (!data || !data.id) return;
-    const { id, code, timeoutMs } = data;
+    const { id, code, timeoutMs, stdin } = data;
     try {
       const result = await executeKotlin(code, {
         timeoutMs,
+        stdin,
         onStdout: (chunk) => scope.postMessage({ id, type: 'stdout', chunk } satisfies EpikWorkerResponse),
       });
       scope.postMessage({ id, type: 'result', result } satisfies EpikWorkerResponse);

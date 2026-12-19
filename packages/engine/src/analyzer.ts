@@ -1,7 +1,7 @@
-export { analyzeKotlin, analyzeProgram } from './compiler/checker.ts';
-export type { AnalysisResult, SymbolInfo } from './compiler/checker.ts';
-export { parseKotlin, tokenize } from './compiler/parser.ts';
-export { diagnostic } from './compiler/ast.ts';
+export { analyzeKotlin, analyzeProgram } from './compiler/checker.js';
+export type { AnalysisResult, SymbolInfo } from './compiler/checker.js';
+export { parseKotlin, tokenize } from './compiler/parser.js';
+export { diagnostic } from './compiler/ast.js';
 export type {
   Argument,
   Branch,
@@ -13,4 +13,4 @@ export type {
   Program,
   Span,
   Token,
-} from './compiler/ast.ts';
+} from './compiler/ast.js';

@@ -1,20 +1,56 @@
 export interface Span { start: number; end: number }
 export interface Token extends Span { text: string; kind: 'id' | 'number' | 'string' | 'char' | 'symbol' | 'newline' | 'eof' }
-export interface Parameter extends Span { name: string; type: string; property?: 'val' | 'var'; defaultValue?: Node; vararg?: boolean }
-export interface Argument { name?: string; value: Node }
+export interface Parameter extends Span {
+  name: string;
+  type: string;
+  property?: 'val' | 'var';
+  defaultValue?: Node;
+  vararg?: boolean;
+  noinline?: boolean;
+  crossinline?: boolean;
+  destructured?: { name: string; type?: string }[];
+}
+export interface Argument { name?: string; value: Node; spread?: boolean }
+export interface SuperType extends Span { type: string; node: Node; hasArgs: boolean }
+export interface AccessorDecl { body: Node; expressionBody: boolean; param?: string }
 export interface Branch { conditions: Node[]; body: Node }
+export interface InheritedBridge {
+  name: string;
+  owner: string;
+  params: string[];
+  defaults: (Node | undefined)[];
+}
+export interface ResolvedExtensionCall {
+  fn: Extract<Node, { kind: 'function' }>;
+  isMemberExt?: boolean;
+  implicitRecvDepth?: number;
+  isInvoke?: boolean;
+}
+export interface ForIteratorOps {
+  iterator?: ResolvedExtensionCall;
+  hasNext?: ResolvedExtensionCall;
+  next?: ResolvedExtensionCall;
+}
+export interface VarargCallInfo {
+  paramIndex: number;
+  arrayType: string;
+  totalParams: number;
+}
 export type EnumEntry = { name: string; args: Argument[] };
 export type Node = Span & (
   | { kind: 'block'; statements: Node[] }
-  | { kind: 'function'; name: string; params: Parameter[]; returnType?: string; body: Node; expressionBody: boolean; suspend: boolean; receiver?: string }
-  | { kind: 'variable'; names: string[]; destructured?: boolean; declaredType?: string; mutable: boolean; isConst?: boolean; init?: Node }
-  | { kind: 'class'; name: string; params: Parameter[]; members: Node[]; data: boolean; sealed: boolean; enumEntries: EnumEntry[]; base?: Node; object: boolean }
+  | { kind: 'function'; name: string; typeParams?: string[]; typeParamBounds?: Record<string, string>; params: Parameter[]; returnType?: string; body: Node; expressionBody: boolean; suspend: boolean; tailrec?: boolean; receiver?: string; isAbstract?: boolean; isOverride?: boolean; isOpen?: boolean; isPrivate?: boolean; isOperator?: boolean; isInline?: boolean }
+  | { kind: 'variable'; names: string[]; destructured?: boolean; declaredType?: string; mutable: boolean; isConst?: boolean; isAbstract?: boolean; isOverride?: boolean; isOpen?: boolean; isPrivate?: boolean; getter?: AccessorDecl; setter?: AccessorDecl; init?: Node }
+  | { kind: 'class'; name: string; params: Parameter[]; members: Node[]; data: boolean; sealed: boolean; enumEntries: EnumEntry[]; bases: SuperType[]; object: boolean; isInterface?: boolean; isInner?: boolean; isCompanion?: boolean; isOpen?: boolean; isAbstract?: boolean }
+  | { kind: 'init'; body: Node }
+  | { kind: 'constructor'; params: Parameter[]; delegateKind?: 'this' | 'super'; delegateArgs: Argument[]; body?: Node }
+  | { kind: 'objectExpr'; bases: SuperType[]; members: Node[] }
   | { kind: 'identifier'; name: string }
   | { kind: 'literal'; value: string; literalType: string }
   | { kind: 'template'; parts: (string | Node)[] }
   | { kind: 'call'; callee: Node; args: Argument[]; typeArgs: string[] }
-  | { kind: 'member'; object: Node; name: string; safe: boolean }
-  | { kind: 'index'; object: Node; index: Node }
+  | { kind: 'member'; object: Node; name: string; safe: boolean; superTarget?: string }
+  | { kind: 'index'; object: Node; index: Node; extraIndices?: Node[] }
   | { kind: 'binary'; op: string; left: Node; right: Node }
   | { kind: 'unary'; op: string; operand: Node; postfix: boolean }
   | { kind: 'lambda'; params: Parameter[]; body: Node }

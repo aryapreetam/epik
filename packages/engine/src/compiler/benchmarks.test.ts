@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { executeKotlin } from './index.ts';
-import { benchmarks } from './benchmarks.ts';
+import { executeKotlin } from './index.js';
+import { benchmarks } from './benchmarks.js';
 
 describe('Epik clean-room compiler execution benchmarks', () => {
   for (const benchmark of benchmarks) {

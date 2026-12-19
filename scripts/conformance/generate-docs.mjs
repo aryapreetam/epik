@@ -38,6 +38,11 @@ for (const r of diff.results) {
   else if (r.file.startsWith('benchmark/Semantics/')) suiteCounts.Semantics++;
 }
 
+const badBreakdown = Object.entries(s.badBySubReason ?? {})
+  .filter(([, count]) => count > 0)
+  .map(([reason, count]) => `\`${count}\` ${reason}`)
+  .join(', ') || '`0` errors';
+
 const lines = [
   '# Conformance & `kotlinc` Parity Matrix',
   '',
@@ -50,7 +55,7 @@ const lines = [
   '| Benchmark Baseline | Scope | Verified Passing / Match | Declined Cleanly | Bad (Silent Divergence / Crash / Timeout) |',
   '| :--- | ---: | ---: | ---: | ---: |',
   `| **Differential Parity vs. \`kotlinc 2.1.20\`** | ${d.total} tracked programs | **${d.match}/${d.total} (${matchPct}%)** | ${d.epikRejected} | **${diff.badCount}** (\`${d.divergent}\` divergent, \`${d.epikRuntimeError}\` runtime errors) |`,
-  `| **\`JetBrains/kotlin@${s.ref}\` \`codegen/box\`** | ${s.inScope.toLocaleString('en-US')} in-scope of ${s.totalFiles.toLocaleString('en-US')} | **${s.pass.toLocaleString('en-US')} (${box.passRateInScopePct}%)** | ${s.declined.toLocaleString('en-US')} (\`${s.declinedUnsupported.toLocaleString('en-US')}\` explicit \`unsupported\`) | **${s.bad}** (\`${s.badBySubReason?.['runtime-error'] ?? 0}\` runtime error, \`${s.badBySubReason?.['wrong-output'] ?? 0}\` wrong output; \`0\` crashes/timeouts) |`,
+  `| **\`JetBrains/kotlin@${s.ref}\` \`codegen/box\`** | ${s.inScope.toLocaleString('en-US')} in-scope of ${s.totalFiles.toLocaleString('en-US')} | **${s.pass.toLocaleString('en-US')} (${box.passRateInScopePct}%)** | ${s.declined.toLocaleString('en-US')} (\`${s.declinedUnsupported.toLocaleString('en-US')}\` explicit \`unsupported\`) | **${s.bad}** (${badBreakdown}) |`,
   '',
   'Epik enforces a **`bad === 0`** engineering goal: valid Kotlin constructs outside the local browser compiler emit structured `kind: \'unsupported\'` diagnostics (`fallback="jetbrains"` routes only those runs to JetBrains\' compiler API) instead of failing silently or guessing.',
   '',
@@ -60,11 +65,13 @@ const lines = [
   '',
   '| Workload Category | Status vs. `kotlinc` | Verified Coverage | Unsupported / Boundary Behavior |',
   '| :--- | :--- | :--- | :--- |',
-  `| **Algorithms & Data Structures** | Supported (byte-identical) | ${suiteCounts.Algorithms} differential tests + 32 \`java.util\` unit tests | Deep non-\`tailrec\` recursion (>~10k V8 frames) or \`java.io.*\` requires JVM; \`TreeMap\`/\`TreeSet\` currently use sorted array storage |`,
+  `| **Algorithms & Data Structures** | Supported (byte-identical) | ${suiteCounts.Algorithms} differential tests + 32 \`java.util\` unit tests + \`tailrec\` lowering | Deep non-\`tailrec\` recursion (>~10k V8 frames) or \`java.io.*\` requires JVM; \`TreeMap\`/\`TreeSet\` currently use sorted array storage |`,
   `| **Collections, Sequences & Text** | Supported (byte-identical) | ${suiteCounts['Stdlib & Text']} differential tests + contract suite | Backed by \`kotlin@1.9.25\`; \`Regex\` uses JS \`RegExp\` dialect (use \`RegexOption\` enums instead of inline \`(?i)\` or \`++\`) |`,
   `| **Numeric Semantics & Math** | Supported (byte-identical) | ${suiteCounts.Semantics} differential tests + IEEE/64-bit \`Long\` tests | Typed \`Double\`/\`Float\` format with \`.0\`; \`Any\`-erased collections follow JS IEEE-754 \`number\` rules (see [Language Support](./language-support.md)) |`,
+  `| **OOP, Extensions & Type System** | Core Kotlin \`1.9.25\` subset | \`codegen/box\` classes/objects/when/functions + contract tests | \`interface\` + default bodies, \`companion object\`, \`init\`, secondary ctors, \`inner class\`, \`object\`, extensions, \`operator fun\`, \`vararg\`/\`*\`, non-reified \`inline\`, exhaustive \`sealed\`/\`enum\` \`when\`, subtype LUB |`,
+  '| **Standard Input (`stdin`)** | Supported (`readln` / `readLine`) | `RunOptions.stdin`, `<epik-kotlin stdin show-stdin>`, Playground `Input (stdin)` tab | Line-buffered string input (file/stream `java.io.*` I/O requires JVM or remote fallback) |',
   `| **Coroutines & Flow** | Core subset supported | ${suiteCounts.Coroutines} differential tests + 21 unit tests | \`runBlocking\`, \`coroutineScope\`, \`launch\`, \`async\`/\`await\`, \`Job.cancel\`/\`join\`, \`delay\`, \`Mutex.withLock\`, cold \`flow\`; \`Channel\`/dispatchers/virtual time are declined cleanly |`,
-  `| **Language Constructs Outside Local Subset** | Explicit \`kind: 'unsupported'\` | Flagged statically at compile time | \`interface\`, \`companion object\`, \`init\`, extensions, \`operator fun\`, lambda destructuring, \`vararg\`, \`reified\`, \`by\`, \`::\`, \`value class\`, \`readln()\` |`,
+  '| **Language Constructs Outside Local Subset** | Explicit `kind: \'unsupported\'` | Flagged statically at compile time | `reified` type parameters, delegation (`by`), callable references (`::`), `value` classes, `lateinit`, `in`/`out` variance projections, annotations (`@`), `java.math.BigInteger`, `java.util.BitSet` |',
   '',
   '---',
   '',
@@ -119,21 +126,30 @@ for (const cluster of box.topDeclinedClusters.slice(0, 12)) {
   lines.push(`| ${cluster.count} | \`${escaped}\` |`);
 }
 
+const hasTimeouts = (s.badBySubReason?.['hard-timeout'] ?? 0) > 0;
 lines.push(
   '',
-  '### Remaining `bad` Cases Explained (`2` of `4,835`)',
+  `### Remaining \`bad\` Cases Explained (${s.bad} of ${s.inScope.toLocaleString('en-US')})`,
   '',
-  'Both remaining `bad` cases are upstream `JS_IR`-ignored `binaryOp` tests reflecting documented JavaScript IEEE-754 single-number boundaries rather than compiler or worker crashes:',
+  hasTimeouts
+    ? 'Remaining `bad` cases consist of documented JS IEEE-754 `number`/type-erasure boundaries, JVM-only bytecode/cast flag tests (`JS_IR`-ignored or `-Xbinary=genericSafeCasts=true`), and large codegen/range files exceeding the per-test worker hard timeout:'
+    : 'Remaining `bad` cases consist of documented JS IEEE-754 `number`/type-erasure boundaries and JVM-only bytecode/cast flag tests (`JS_IR`-ignored or `-Xbinary=genericSafeCasts=true`), with zero compiler crashes and zero worker timeouts:',
   '',
-  '1. `binaryOp/eqNullableDoublesToInt.kt` — `Any`-erased numeric identity where JS conflates `1.0` and `1` into IEEE-754 `number`.',
-  '2. `binaryOp/eqNullableToPrimitiveWithSideEffects.kt` — JVM-only bytecode RHS skip quirk on nullable primitive equality.',
+);
+
+const badSamples = Array.isArray(box.badSamples) ? box.badSamples : [];
+badSamples.forEach((sample, idx) => {
+  lines.push(`${idx + 1}. \`${sample.file}\` (\`${sample.subReason}\`) — \`${String(sample.detail).replace(/`/g, "'")}\``);
+});
+
+lines.push(
   '',
   '## Reproduce Locally',
   '',
   '```bash',
   'pnpm build:packages',
-  'pnpm conformance:diff   # Runs 41 programs vs. local kotlinc 2.1.20',
-  'pnpm conformance:box    # Runs 4,835 JetBrains/kotlin codegen/box tests',
+  `pnpm conformance:diff   # Runs ${d.total} programs vs. local kotlinc 2.1.20`,
+  `pnpm conformance:box    # Runs ${s.inScope.toLocaleString('en-US')} JetBrains/kotlin codegen/box tests`,
   'pnpm conformance:docs   # Regenerates this page from .cache/*.json',
   '```',
   ''

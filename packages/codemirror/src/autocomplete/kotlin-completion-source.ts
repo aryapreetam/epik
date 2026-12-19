@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { snippet } from '@codemirror/autocomplete';
-import { STDLIB_SCHEMA, type SchemaEntry } from './stdlib-schema.ts';
-import { inspectTokenContext, type KnownType, type VisibleSymbol } from './token-inspector.ts';
+import { STDLIB_SCHEMA, type SchemaEntry } from './stdlib-schema.js';
+import { inspectTokenContext, type KnownType, type VisibleSymbol } from './token-inspector.js';
 
 const typeMap = STDLIB_SCHEMA.types;
 

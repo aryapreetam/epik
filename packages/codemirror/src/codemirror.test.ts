@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Text } from '@codemirror/state';
 import { analyzeKotlin } from '@epik-js/engine/analyzer';
-import { inspectTokenContext, normalizeIndentSize, reindentCode, toEditorDiagnostic } from './index.ts';
+import { inspectTokenContext, normalizeIndentSize, reindentCode, toEditorDiagnostic } from './index.js';
 
 describe('@epik-js/codemirror', () => {
   it('maps semantic compiler diagnostics to exact CodeMirror offsets', () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeKotlin } from './compiler/index.ts';
-import { EpikRunner } from './epik-runner.ts';
+import { executeKotlin } from './compiler/index.js';
+import { EpikRunner } from './epik-runner.js';
 
 class TestWorker {
   static instances: TestWorker[] = [];
@@ -211,5 +211,20 @@ fun main() = runBlocking {
     expect(res.success).toBe(false);
     expect(res.error).toBe('Time Limit Exceeded: 40ms execution watchdog');
     expect(res.output).toBe('');
+  });
+
+  it('forwards stdin to worker requests and executes readln() in executeKotlin', async () => {
+    const runner = new EpikRunner();
+    const run = runner.run('fun main() { println(readln()) }', { stdin: 'alice\nbob\n' });
+    const worker = TestWorker.instances[0];
+    const req = worker.postMessage.mock.calls[0][0];
+    expect(req.stdin).toBe('alice\nbob\n');
+
+    worker.dispatchMessage({
+      id: req.id,
+      type: 'result',
+      result: { success: true, output: 'alice\n', compileTimeMs: 1, runTimeMs: 1, totalTimeMs: 2, diagnostics: [], runner: 'epik' },
+    });
+    expect((await run).output).toBe('alice\n');
   });
 });

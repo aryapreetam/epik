@@ -81,3 +81,4 @@ nav:
       - Benchmarks: reference/benchmarks.md
       - Licensing & Notices: reference/licensing.md
   - Blog: blog/index.md
+  - FAQ: faq.md

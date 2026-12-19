@@ -125,6 +125,8 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 | `readonly` | boolean attribute | `false` | Disables editing while keeping the **Run** button active. |
 | `playground-url` | URL string | *(hidden)* | Adds an **Open in Playground ↗** link with the current code encoded into `#code=...`. |
 | `worker-src` | URL string | auto-resolved | Explicit URL for `epik-worker.js` when self-hosted separately. |
+| `stdin` | `string` | `""` | Pre-fills standard input (`readln()`, `readlnOrNull()`, `readLine()`); reveals the input box when non-empty. |
+| `show-stdin` | boolean attribute | `false` | Always renders the editable **Input (stdin)** box above the output panel (also supported via `data-stdin` / `data-show-stdin`). |
 
 ---
 
@@ -167,5 +169,13 @@ epik-kotlin:state(error)::part(container) {
 }
 ```
 
-- **Parts:** `container`, `toolbar`, `editor`, `output`, `run-button`
+- **Parts:** `container`, `toolbar`, `editor`, `stdin`, `output`, `run-button`
 - **Custom States (`ElementInternals`):** `:state(running)`, `:state(success)`, `:state(error)`
+
+---
+
+## Self-Hosting & Content Security Policy (CSP)
+
+1. **Self-hosting:** Copy both `epik-embed.iife.js` and `epik-worker.js` into the same static directory (for example `/assets/epik/`). The embed resolves `./epik-worker.js` relative to the script URL automatically, or pass `worker-src="/assets/epik/epik-worker.js"` (or `configureEpikEmbed({ workerUrl })`). Hosting both files on your own origin avoids cross-origin `Blob` worker loading.
+2. **CSP directives for local execution:** Compiled Kotlin executes inside a DOM-less Web Worker via `new Function(...)`, which currently requires `script-src 'unsafe-eval'` on the host page CSP. When loading `epik-embed.iife.js` cross-origin from CDN without self-hosting `epik-worker.js`, also allow `worker-src blob:` and `connect-src` for the CDN origin.
+3. **Strict `'unsafe-eval'`-blocked sites:** If your host policy disallows `'unsafe-eval'`, set `runner="api"` to route execution to JetBrains' remote compiler API (`connect-src https://api.kotlinlang.org`). Removing the `'unsafe-eval'` requirement via a non-`eval` worker execution mode is planned on the roadmap.

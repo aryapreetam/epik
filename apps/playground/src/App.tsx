@@ -69,20 +69,26 @@ export const App: React.FC = () => {
   const [selectedSnippetId, setSelectedSnippetId] = useState<string>('collections');
   const [engineOption, setEngineOption] = useState<PlaygroundEngineOption>('epik');
   const [status, setStatus] = useState<'idle' | 'running' | 'success' | 'error'>('idle');
+  const [stdin, setStdin] = useState<string>('');
   const [output, setOutput] = useState<string>('');
   const [lastResult, setLastResult] = useState<ExecutionResult | null>(null);
   const [isConsoleOpen, setConsoleOpen] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'output' | 'problems'>('output');
+  const [activeTab, setActiveTab] = useState<'output' | 'input' | 'problems'>('output');
   const [isAutocompleteEnabled, setAutocompleteEnabled] = useState<boolean>(true);
   const [isDark, setIsDark] = useState<boolean>(true);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
 
   const shareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const codeRef = useRef(code);
+  const stdinRef = useRef(stdin);
 
   useEffect(() => {
     codeRef.current = code;
   }, [code]);
+
+  useEffect(() => {
+    stdinRef.current = stdin;
+  }, [stdin]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -134,6 +140,7 @@ export const App: React.FC = () => {
         codeRef.current,
         {
           fallback,
+          ...(stdinRef.current ? { stdin: stdinRef.current } : {}),
           onStdout: (chunk) => {
             setOutput((prev) => prev + chunk);
           },
@@ -424,6 +431,18 @@ export const App: React.FC = () => {
 
             <button
               type="button"
+              className={`pg-tab ${activeTab === 'input' && isConsoleOpen ? 'is-active' : ''}`}
+              onClick={() => {
+                setConsoleOpen(true);
+                setActiveTab('input');
+              }}
+            >
+              <span>Input (stdin)</span>
+              {stdin.length > 0 && <span className="pg-dot pg-dot-success" />}
+            </button>
+
+            <button
+              type="button"
               className={`pg-tab ${activeTab === 'problems' && isConsoleOpen ? 'is-active' : ''}`}
               onClick={() => {
                 setConsoleOpen(true);
@@ -546,6 +565,18 @@ export const App: React.FC = () => {
                     Process finished with exit code {lastResult.success ? 0 : 1}
                   </div>
                 )}
+              </div>
+            ) : activeTab === 'input' ? (
+              <div className="pg-input-content">
+                <textarea
+                  className="pg-stdin-input"
+                  value={stdin}
+                  onChange={(e) => setStdin(e.target.value)}
+                  aria-label="Standard input (stdin)"
+                  spellCheck={false}
+                  rows={5}
+                  placeholder="Optional line-by-line standard input for readln() / readLine()..."
+                />
               </div>
             ) : (
               <div className="pg-problems-content">

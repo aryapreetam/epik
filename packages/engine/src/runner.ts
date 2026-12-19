@@ -1,14 +1,14 @@
-export { EpikRunner, EpikCompilerRunner, epikRunner } from './epik-runner.ts';
-export type { EpikRunnerOptions, EpikWorkerRequest, EpikWorkerResponse } from './epik-runner.ts';
-export { ApiRunner, apiRunner, DEFAULT_JETBRAINS_ENDPOINT } from './api-runner.ts';
-export type { ApiRunnerOptions } from './api-runner.ts';
-export { RunnerAdapter, runnerAdapter } from './runner-adapter.ts';
-export type { RunnerAdapterOptions } from './runner-adapter.ts';
+export { EpikRunner, EpikCompilerRunner, epikRunner } from './epik-runner.js';
+export type { EpikRunnerOptions, EpikWorkerRequest, EpikWorkerResponse } from './epik-runner.js';
+export { ApiRunner, apiRunner, DEFAULT_JETBRAINS_ENDPOINT } from './api-runner.js';
+export type { ApiRunnerOptions } from './api-runner.js';
+export { RunnerAdapter, runnerAdapter } from './runner-adapter.js';
+export type { RunnerAdapterOptions } from './runner-adapter.js';
 export {
   UNSUPPORTED_FEATURE_LABELS,
   formatUnsupportedFeature,
   formatUnsupportedFallbackNotice,
-} from './unsupported-features.ts';
+} from './unsupported-features.js';
 export type {
   Diagnostic,
   DiagnosticKind,
@@ -18,4 +18,4 @@ export type {
   KotlinRunner,
   RunOptions,
   RunnerMode,
-} from './types.ts';
+} from './types.js';

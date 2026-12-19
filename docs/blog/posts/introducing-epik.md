@@ -105,7 +105,7 @@ You can turn static Kotlin code blocks on documentation pages, tutorials, or Mar
 
 ### Optional JetBrains API Fallback
 
-Epik targets Kotlin standard library collections, math, `PriorityQueue`/`TreeMap`/`TreeSet`, data/sealed classes, sequences, and core coroutines (`41/41` tracked examples match local `kotlinc 2.1.20` byte-for-byte, alongside `592` passing upstream `JetBrains/kotlin@v2.1.20` `codegen/box` tests). Desktop JVM APIs (`java.io.*`, `java.time.*`, reflection) and not-yet-implemented constructs (`interface`, `companion object`, `vararg`) fail compile checks with explicit unsupported messages instead of guessing.
+Epik targets Kotlin standard library collections, math, `PriorityQueue`/`TreeMap`/`TreeSet`, OOP (`interface`, `companion object`, `init`, nested/`inner` classes), extensions, `operator fun`, `vararg`, `tailrec`, `readln()` (`stdin`), exhaustive `sealed`/`enum` `when`, sequences, and core coroutines (`41/41` tracked examples match local `kotlinc 2.1.20` byte-for-byte, alongside `1,133` passing upstream `JetBrains/kotlin@v2.1.20` `codegen/box` tests). Desktop JVM APIs (`java.io.*`, `java.time.*`, reflection) and not-yet-implemented constructs (`value` classes, `by` delegation, `reified` generics, `::` references) fail compile checks with explicit unsupported messages instead of guessing.
 
 Adding `fallback="jetbrains"` on `<epik-kotlin>` keeps regular runs offline and sends only those explicit unsupported snippets to JetBrains' remote API while keeping syntax typos and type errors local:
 

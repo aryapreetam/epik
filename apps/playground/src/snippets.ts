@@ -66,11 +66,10 @@ data class Failure(val reason: String) : Outcome()
 fun describe(outcome: Outcome): String = when (outcome) {
   is Success -> "OK: \${outcome.value}"
   is Failure -> "ERR: \${outcome.reason}"
-  else -> "Unknown"
 }
 
 fun main() {
-  val results = listOf<Outcome>(Success(42), Failure("timeout"))
+  val results = listOf(Success(42), Failure("timeout"))
   for (r in results) {
     println(describe(r))
   }

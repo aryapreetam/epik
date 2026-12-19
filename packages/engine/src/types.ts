@@ -29,6 +29,7 @@ export interface ExecutionResult {
 export interface RunOptions {
   timeoutMs?: number;
   filename?: string;
+  stdin?: string;
   onStdout?: (chunk: string) => void;
   fallback?: FallbackPolicy;
 }
