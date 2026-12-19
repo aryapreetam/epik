@@ -1,0 +1,93 @@
+name: Release npm Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run full checks and pnpm publish --dry-run without publishing'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify & Publish @epik-js/*
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify package versions match tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          EXPECTED="${TAG_NAME#v}"
+          for pkg in engine codemirror embed; do
+            ACTUAL="$(node -p "require('./packages/${pkg}/package.json').version")"
+            if [ "${ACTUAL}" != "${EXPECTED}" ]; then
+              echo "::error::packages/${pkg}/package.json version (${ACTUAL}) does not match tag ${TAG_NAME} (${EXPECTED})"
+              exit 1
+            fi
+          done
+
+      - name: Lint, build packages, typecheck, and test
+        run: |
+          pnpm lint
+          pnpm build:packages
+          pnpm typecheck
+          pnpm test
+
+      - name: Verify published declarations contain no .ts extensions
+        run: |
+          if grep -rnE "\.ts['\"]" packages/engine/dist packages/codemirror/dist packages/embed/dist --include='*.d.ts'; then
+            echo "::error::Found .ts specifier in generated declaration files"
+            exit 1
+          fi
+
+      - name: Publish packages in dependency order
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ -n "${NPM_TOKEN}" ]; then
+            export NODE_AUTH_TOKEN="${NPM_TOKEN}"
+          fi
+          FLAGS="--no-git-checks --access public"
+          if [ "${DRY_RUN}" = "true" ]; then
+            FLAGS="${FLAGS} --dry-run"
+            echo "Running dry-run publish (no packages will be uploaded)..."
+          else
+            FLAGS="${FLAGS} --provenance"
+          fi
+          for pkg in @epik-js/engine @epik-js/codemirror @epik-js/embed; do
+            echo "Publishing ${pkg}..."
+            pnpm --filter "${pkg}" publish ${FLAGS}
+          done

@@ -7,6 +7,8 @@ dist/
 site/
 docs/assets/epik/
 *.tsbuildinfo
+packages/*/LICENSE
+packages/*/THIRD_PARTY_NOTICES.md
 
 # Test & coverage artifacts
 coverage/

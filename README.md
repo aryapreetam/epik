@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="docs/assets/logo.svg" width="56" height="56" alt="Epik Logo" />
-</p>
-
-<h1 align="center">Epik</h1>
+<h1 align="center">
+  <img src="docs/assets/logo.svg" width="44" height="44" alt="Epik Logo" align="absmiddle" />&nbsp;&nbsp;Epik
+</h1>
 
 <p align="center">
   In-browser Kotlin compiler, embeddable Web Component, and web playground with zero server round-trips.

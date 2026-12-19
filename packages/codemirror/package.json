@@ -29,14 +29,18 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "node ../../scripts/sync-package-notices.mjs copy",
+    "postpack": "node ../../scripts/sync-package-notices.mjs clean"
   },
   "dependencies": {
     "@epik-js/engine": "workspace:*"

@@ -16,8 +16,12 @@ export interface EpikRunnerOptions {
   maxRunsBeforeRecycle?: number;
 }
 
+function createModuleWorker(specifier: string): Worker {
+  return new Worker(new URL(/* @vite-ignore */ specifier, import.meta.url), { type: 'module' });
+}
+
 function defaultCreateWorker(): Worker {
-  return new Worker(new URL('./epik-compiler.worker.js', import.meta.url), { type: 'module' });
+  return createModuleWorker('./epik-compiler.worker.js');
 }
 
 export class EpikRunner implements KotlinRunner {
