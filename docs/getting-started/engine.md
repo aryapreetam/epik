@@ -2,8 +2,14 @@
 
 `@epik-js/engine` contains Epik's Kotlin compiler, semantic analyzer, `kotlin@1.9.25` + `kotlinx-coroutines-core@1.7.3` runtime bridge, Web Worker runner, and optional JetBrains remote API runner. It has no UI or DOM framework dependencies.
 
-!!! note "Pre-release workspace package (`0.0.1`)"
-    `@epik-js/engine` is currently available in this monorepo (`pnpm build:packages`) and has not yet been published to public npm. For zero-install web pages today, use the `<epik-kotlin>` CDN bundle in the [Embed Widget Guide](./embed.md).
+## Installation
+
+```bash
+npm install @epik-js/engine
+```
+
+!!! note "Pre-1.0 release (`0.0.x`)"
+    `@epik-js/engine` is published on npm as a pre-1.0 package; minor API adjustments may happen before `1.0.0`. For zero-install web pages, use the `<epik-kotlin>` CDN bundle in the [Embed Widget Guide](./embed.md).
 
 ## Subpath Exports
 

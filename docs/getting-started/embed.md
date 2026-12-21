@@ -64,18 +64,20 @@ Embed runnable Kotlin using `<epik-kotlin>` or `<code data-epik>`:
 
 === "ESM / Bundler Import"
 
+    ```bash
+    npm install @epik-js/embed
+    ```
+
     ```ts
     import '@epik-js/embed';
     import { configureEpikEmbed } from '@epik-js/embed';
+    // With Vite, bundle the companion worker cleanly via ?url:
+    import workerUrl from '@epik-js/embed/worker?url';
 
-    // Optional explicit worker URL override
-    configureEpikEmbed({
-      workerUrl: '/assets/epik-worker.js',
-    });
+    configureEpikEmbed({ workerUrl });
     ```
 
-    !!! note "Pre-release workspace packages (`0.0.1`)"
-        `@epik-js/embed` is currently versioned `0.0.1` in the monorepo and not yet published to npm. Use the Script Tag (`epik-embed.iife.js`) above or install/link from a local `pnpm build:packages` checkout.
+    For non-Vite bundlers or static self-hosting, copy `node_modules/@epik-js/embed/dist/epik-worker.js` to your public assets directory and pass `workerUrl: '/assets/epik-worker.js'`.
 
 ---
 

@@ -27,11 +27,11 @@ See [Language Support & Limitations](./reference/language-support.md) for the ex
 
 ---
 
-## Why aren't the `@epik-js/*` packages published to npm yet, and how can I use Epik today?
+## How do I install Epik, and what is the npm release status?
 
-Browser embeds and the Playground already work today with zero installation via the hosted `<epik-kotlin>` CDN bundle (`epik-embed.iife.js` + `epik-worker.js`) — see the [Embed Widget Guide](./getting-started/embed.md).
+Browser embeds and the Playground work with zero installation via the hosted `<epik-kotlin>` CDN bundle (`epik-embed.iife.js` + `epik-worker.js`) — see the [Embed Widget Guide](./getting-started/embed.md).
 
-The `@epik-js/engine`, `@epik-js/codemirror`, and `@epik-js/embed` workspace packages remain versioned `0.0.1` inside the monorepo while external TypeScript/bundler verification and automated `0.1.0` releases are finalized. Until `0.1.0` ships on npm, programmatic callers can clone the repository and build locally with `pnpm build:packages` (see the [Engine API Guide](./getting-started/engine.md) and [CodeMirror Extension Guide](./getting-started/codemirror.md)).
+For programmatic or bundler usage, `@epik-js/engine`, `@epik-js/codemirror`, and `@epik-js/embed` are published to npm with provenance via GitHub Actions OIDC trusted publishing and staged 2FA approval (`npm install @epik-js/engine`, `@epik-js/codemirror`, or `@epik-js/embed`). Releases are currently pre-1.0 (`0.0.x`), so APIs may change before `1.0.0`. See the [Engine API Guide](./getting-started/engine.md) and [CodeMirror Extension Guide](./getting-started/codemirror.md).
 
 ---
 

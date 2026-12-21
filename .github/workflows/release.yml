@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Run full checks and pnpm publish --dry-run without publishing'
+        description: 'Run full checks and pnpm stage publish --dry-run without uploading'
         required: false
         type: boolean
         default: true
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Verify & Publish @epik-js/*
+    name: Verify & Stage @epik-js/*
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -36,7 +36,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
         run: npm install -g npm@latest
@@ -72,22 +71,18 @@ jobs:
             exit 1
           fi
 
-      - name: Publish packages in dependency order
+      - name: Stage packages in dependency order (OIDC Trusted Publishing)
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
-          if [ -n "${NPM_TOKEN}" ]; then
-            export NODE_AUTH_TOKEN="${NPM_TOKEN}"
-          fi
           FLAGS="--no-git-checks --access public"
           if [ "${DRY_RUN}" = "true" ]; then
             FLAGS="${FLAGS} --dry-run"
-            echo "Running dry-run publish (no packages will be uploaded)..."
+            echo "Running dry-run stage publish (no packages will be uploaded)..."
           else
             FLAGS="${FLAGS} --provenance"
           fi
           for pkg in @epik-js/engine @epik-js/codemirror @epik-js/embed; do
-            echo "Publishing ${pkg}..."
-            pnpm --filter "${pkg}" publish ${FLAGS}
+            echo "Staging ${pkg}..."
+            pnpm --filter "${pkg}" stage publish ${FLAGS}
           done

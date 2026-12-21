@@ -1,6 +1,6 @@
 {
   "name": "@epik-js/embed",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Framework-agnostic <epik-kotlin> Web Component and auto-upgrader for running Kotlin in the browser with zero server round-trips.",
   "license": "Apache-2.0",
   "type": "module",
@@ -32,6 +32,7 @@
   },
   "files": [
     "dist",
+    "!dist/**/*.map",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"

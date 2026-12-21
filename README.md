@@ -89,7 +89,7 @@ const result = await executeKotlin(`
 console.log(result.output); // [1, 4, 9, 16, 25]
 ```
 
-In browser UIs, import `@epik-js/engine/analyzer` and `@epik-js/engine/runner` so the Kotlin stdlib runtime stays inside the Web Worker. Packages are currently `0.0.1` (monorepo-only prior to npm publication); build locally via `pnpm build:packages` or use the CDN `<script>` embed above.
+In browser UIs, import `@epik-js/engine/analyzer` and `@epik-js/engine/runner` so the Kotlin stdlib runtime stays inside the Web Worker. Install from npm via `npm install @epik-js/engine` (also available: `@epik-js/codemirror`, `@epik-js/embed`) or use the CDN `<script>` embed above. Packages are pre-1.0 (`0.0.x`), so minor breaking changes are possible before `1.0.0`.
 
 ---
 

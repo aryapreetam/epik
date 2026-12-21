@@ -20,6 +20,22 @@ All editor, analyzer, and worker dependencies are pre-bundled into `dist/`.
 
 ## Bundler Usage
 
+```bash
+npm install @epik-js/embed
+```
+
+With Vite, import the companion worker using `?url`:
+
+```ts
+import '@epik-js/embed';
+import { configureEpikEmbed } from '@epik-js/embed';
+import workerUrl from '@epik-js/embed/worker?url';
+
+configureEpikEmbed({ workerUrl });
+```
+
+For other bundlers or static self-hosting, copy `node_modules/@epik-js/embed/dist/epik-worker.js` into your public assets directory and pass its URL:
+
 ```ts
 import '@epik-js/embed';
 import { configureEpikEmbed } from '@epik-js/embed';

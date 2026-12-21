@@ -2,8 +2,14 @@
 
 `@epik-js/codemirror` packages Epik's Kotlin editor support as a framework-free CodeMirror 6 extension. Both `@epik-js/embed` and the Epik Playground use it.
 
-!!! note "Pre-release workspace package (`0.0.1`)"
-    `@epik-js/codemirror` is currently available in this monorepo (`pnpm build:packages`) and has not yet been published to public npm.
+## Installation
+
+```bash
+npm install @epik-js/codemirror @codemirror/autocomplete @codemirror/commands @codemirror/language @codemirror/legacy-modes @codemirror/lint @codemirror/state @codemirror/view @lezer/highlight
+```
+
+!!! note "Pre-1.0 release (`0.0.x`)"
+    `@epik-js/codemirror` is published on npm as a pre-1.0 package; minor API adjustments may happen before `1.0.0`.
 
 ## Included Extensions
 

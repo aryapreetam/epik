@@ -68,7 +68,7 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
 
 ## Quick Start
 
-=== "Embed in HTML / Markdown (`<script>` CDN)"
+=== "Embed in HTML / Docs"
 
     Load `epik-embed.iife.js` once and place `<epik-kotlin>` in HTML or Markdown:
 
@@ -85,6 +85,46 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
     ```
 
     Works in MkDocs Material, Docusaurus, VitePress, Hugo, and plain HTML. See the [Embed Widget Guide](getting-started/embed.md).
+
+=== "Programmatic Engine API (JS / TS)"
+
+    Install `@epik-js/engine` (`npm install @epik-js/engine`) and run Kotlin directly in Node or a Web Worker:
+
+    ```ts
+    import { executeKotlin, analyzeKotlin } from '@epik-js/engine';
+
+    const analysis = analyzeKotlin('val x: Int = "oops"');
+    console.log(analysis.diagnostics);
+    // [{ line: 1, col: 14, endLine: 1, endCol: 20, message: 'Type mismatch: inferred type is String but Int was expected', severity: 'error' }]
+
+    const result = await executeKotlin(`
+      fun main() {
+        println((1..5).map { it * it })
+      }
+    `);
+    console.log(result.output);      // "[1, 4, 9, 16, 25]\n"
+    console.log(result.totalTimeMs);
+    ```
+
+    See the [Engine API Guide](getting-started/engine.md).
+
+=== "Browser Worker Runner"
+
+    Keep the Kotlin runtime off the main UI thread by importing the `/runner` subpath (with Vite, pass `@epik-js/engine/worker?worker`):
+
+    ```ts
+    import { EpikRunner } from '@epik-js/engine/runner';
+    import EpikWorker from '@epik-js/engine/worker?worker';
+
+    const runner = new EpikRunner({
+      createWorker: () => new EpikWorker(),
+    });
+    const res = await runner.run('fun main() { println("Running locally") }', {
+      onStdout: (chunk) => console.log(chunk),
+    });
+    ```
+
+    Without Vite, pass a custom `createWorker` pointing at your bundled worker script (or omit it only when serving `dist/` unbundled via `import.meta.url`). See the [Engine API Guide](getting-started/engine.md).
 
 === "ES Module (CDN Bundle)"
 
@@ -104,9 +144,6 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
     </script>
     ```
 
-!!! note "Local monorepo packages (`0.0.1` pre-release)"
-    `@epik-js/engine` and `@epik-js/codemirror` are versioned `0.0.1` inside this repository and have **not yet been published to public npm**. For programmatic compiler or editor integration before `0.1.0` lands on npm, clone the repo and build with `pnpm build:packages` — see the [Engine API Guide](getting-started/engine.md) and [CodeMirror Extension Guide](getting-started/codemirror.md).
-
 ---
 
 ## Further Reading
@@ -116,5 +153,5 @@ Epik runs Kotlin on the client inside a Web Worker, trading full JVM toolchain c
 - [Architecture & Trade-Offs](reference/architecture.md) — Compilation pipeline, bundle split, and limitations vs. `kotlinc`.
 - [Language Support](reference/language-support.md) — Supported Kotlin features and known gaps.
 - [Conformance Matrix](reference/conformance.md) — Auto-generated `kotlinc 2.1.20` differential parity and upstream `codegen/box` breakdown.
-- [FAQ](faq.md) — Kotlin `1.9.25` vs. `.klib`, support scope, npm release status, privacy, and `<epik-kotlin>` embedding behavior.
+- [FAQ](faq.md) — Kotlin `1.9.25` vs. `.klib`, support scope, npm installation, privacy, and `<epik-kotlin>` embedding behavior.
 - [Introducing Epik (Blog)](blog/posts/introducing-epik.md) — Why I built Epik for Kotlin practice, interactive examples, the Playground, and `<epik-kotlin>` embeds.
